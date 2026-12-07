@@ -3,6 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [Unreleased]
+
+### Added
+- `darksister.x11`: a client for the X11 core protocol, spoken directly over the display's socket (no libxcb, no Xlib): authentication from `$XAUTHORITY`, requests and replies, events, BIG-REQUESTS, windows, properties, atoms, images (in strips), cursors, selections and the keyboard mapping. It is the base of the X11 window backend.
+
 ## [0.5.0] - 2026-12-07
 
 ### Added
