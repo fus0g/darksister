@@ -7,11 +7,13 @@ int failures = 0;
 void runUtilTests();
 void runUiTests();
 void runRasterTests();
+void runBidiTests();
 
 int main() {
     runUtilTests();
     runUiTests();
     runRasterTests();
+    runBidiTests();
     if (failures == 0) std::println("all tests passed");
     return failures == 0 ? 0 : 1;
 }

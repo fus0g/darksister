@@ -113,6 +113,7 @@ add_library(darksister::darksister ALIAS darksister)
 target_sources(darksister
   PUBLIC FILE_SET CXX_MODULES BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/src FILES
     src/draw.cppm
+    src/bidi.cppm
     src/font.cppm
     src/geometry.cppm
     src/icons.cppm
@@ -124,6 +125,7 @@ target_sources(darksister
     src/vulkan.cppm
     src/wayland.cppm
   PRIVATE
+    src/bidi.cpp
     src/draw.cpp
     src/font.cpp
     src/icons.cpp

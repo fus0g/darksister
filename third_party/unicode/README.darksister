@@ -1,0 +1,10 @@
+Unicode Character Database 18.0.0 files used to generate src/bidi_data.inc (tools/gen-bidi-data.py):
+
+  DerivedBidiClass.txt   https://www.unicode.org/Public/UCD/latest/ucd/extracted/DerivedBidiClass.txt
+     SHA-256 d9e23222522551348ea1ccfbb4f62efbf98982afb95840f8959c08ed992c5607
+  BidiBrackets.txt       https://www.unicode.org/Public/UCD/latest/ucd/BidiBrackets.txt
+     SHA-256 4b3b62e4a14b84ee752808c810c602534921c09a4a1bf78cfbee566d66c125b3
+
+Licence: the Unicode License (https://www.unicode.org/terms_of_use.html), reproduced in the files' headers.
+tests/data/BidiCharacterTest-sample.txt is every 40th test of the official BidiCharacterTest.txt 18.0.0
+(SHA-256 045b24d2c8ab066951bd32fe8c6b4de34647f72b5b1c7df0265f24ab53573e01), under the same licence.
