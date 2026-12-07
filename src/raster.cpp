@@ -47,7 +47,9 @@ Px sampleRgba(const std::uint8_t* tex, int size, float u, float v) {
 float boxDistance(float lx, float ly, float hw, float hh, float radius) {
     const float r = std::min(std::abs(radius), std::min(hw, hh));
     const float qx = std::abs(lx) - (hw - r), qy = std::abs(ly) - (hh - r);
-    return std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - r;
+    if (qx <= 0.0f && qy <= 0.0f) return std::max(qx, qy) - r;   // well inside: no square root needed (most pixels of a big panel)
+    const float ox = std::max(qx, 0.0f), oy = std::max(qy, 0.0f);
+    return std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0f) - r;
 }
 
 // One box blur pass over a w * h float image of 4 channels (running sums, clamped at the edges), horizontal or vertical.

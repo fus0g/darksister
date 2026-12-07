@@ -14,6 +14,7 @@ import darksister.util;
 import darksister.draw;
 import darksister.font;
 import darksister.image;
+import darksister.raster;
 
 namespace darksister {
 
@@ -49,6 +50,10 @@ export namespace darksister {
 
 enum class RenderStatus { Presented, Skipped, Failed };
 
+// Whether the CPU renderer may be used. Auto: only when Vulkan cannot start (no driver, no suitable GPU, a virtual machine)
+// and a presenter has been set (see Renderer::setSoftwarePresenter). Always: never try Vulkan. Never: Vulkan or an error.
+enum class SoftwareMode { Auto, Never, Always };
+
 // What a program may ask of the renderer. Set it before init(); the library reads no environment variables itself.
 struct RendererConfig {
     std::string appName = "darksister";   // reported to the Vulkan driver
@@ -56,6 +61,7 @@ struct RendererConfig {
     int gpu = -1;                         // index of the physical device to use (-1: the best one)
     bool opaque = false;                  // never ask the compositor for a translucent window
     bool simulateDeviceLoss = false;      // debugging: lose the device every few frames, to exercise the recovery
+    SoftwareMode software = SoftwareMode::Auto;
 };
 
 class Renderer {
@@ -66,6 +72,12 @@ public:
     ~Renderer() { destroy(); }
 
     void configure(const RendererConfig& config) { cfg_ = config; noAlpha_ = config.opaque; }
+
+    // How a frame reaches the screen when the CPU renderer is in use (it has no swapchain): pass Window::presentPixels. Without it
+    // the CPU renderer cannot be used and init() fails when Vulkan does.
+    using Presenter = std::function<bool(std::span<const std::uint8_t> rgba, int width, int height)>;
+    void setSoftwarePresenter(Presenter presenter) { present_ = std::move(presenter); }
+    bool software() const { return soft_; }   // true when frames are drawn on the CPU
 
     // `wlDisplay` / `wlSurface` are the wl_display* and wl_surface* of the window.
     std::expected<void, std::string> init(void* wlDisplay, void* wlSurface);
@@ -222,6 +234,12 @@ private:
     VkDeviceMemory sceneMem_ = VK_NULL_HANDLE;
     VkImageView sceneView_ = VK_NULL_HANDLE;
     RendererConfig cfg_;
+    bool soft_ = false;
+    SoftRenderer sr_;
+    Presenter present_;
+    std::vector<std::uint8_t> softPx_;
+    RenderStatus renderSoft(const DrawList& dl, FontAtlas& font, Color clear);
+    std::expected<void, std::string> initSoft();
     bool translucent_ = false, probed_ = false, noAlpha_ = false;
 
     std::array<Frame, kFramesInFlight> frames_{};

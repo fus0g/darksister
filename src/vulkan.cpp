@@ -36,7 +36,19 @@ const char* resultName(VkResult r) {
 
 namespace darksister {
 
+std::expected<void, std::string> Renderer::initSoft() {
+        if (!present_) return std::unexpected("no presenter for the CPU renderer");
+        soft_ = true;
+        deviceName_ = "CPU (software renderer)";
+        translucent_ = !noAlpha_;   // a shared-memory buffer carries alpha like any Wayland buffer
+        probed_ = true;
+        needInit_ = false;
+        return {};
+    }
+
 std::expected<void, std::string> Renderer::init(void* wlDisplay, void* wlSurface) {
+        soft_ = false;
+        if (cfg_.software == SoftwareMode::Always) return initSoft();
         try {
             display_ = static_cast<wl_display*>(wlDisplay);
             wlSurface_ = static_cast<wl_surface*>(wlSurface);
@@ -49,12 +61,18 @@ std::expected<void, std::string> Renderer::init(void* wlDisplay, void* wlSurface
             createFrames();
             createSwapchain();
         } catch (const VkFailure& e) {
+            if (cfg_.software == SoftwareMode::Auto && present_) {   // no usable Vulkan: draw on the CPU instead
+                logMessage(std::format("Vulkan is not usable ({}); using the CPU renderer", e.what()));
+                destroy();
+                return initSoft();
+            }
             return std::unexpected(std::string(e.what()));
         }
         return {};
     }
 
 bool Renderer::translucent() {
+        if (soft_) return translucent_;
         if (!probed_ && phys_ && surface_) {
             VkSurfaceCapabilitiesKHR caps;
             if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(phys_, surface_, &caps) == VK_SUCCESS)
@@ -64,7 +82,32 @@ bool Renderer::translucent() {
         return translucent_;
     }
 
+RenderStatus Renderer::renderSoft(const DrawList& dl, FontAtlas& font, Color clear) {
+        const int w = static_cast<int>(reqW_), h = static_cast<int>(reqH_);
+        if (w <= 0 || h <= 0) return RenderStatus::Skipped;
+        sr_.setPictures(pics_);
+        sr_.render(dl, font, clear, translucent_, w, h, softPx_);
+        if (!present_(softPx_, w, h)) return RenderStatus::Skipped;   // the compositor still holds both buffers
+        if (!shotPath_.empty()) {
+            std::vector<std::uint8_t> px = softPx_;
+            for (std::size_t i = 0; i < px.size(); i += 4) {
+                if (translucent_ && px[i + 3] != 255) {  // composite over a stand-in wallpaper, as the Vulkan screenshot does
+                    const int a = px[i + 3];
+                    const int bgc[3] = {0x52, 0x5a, 0x74};
+                    for (int k = 0; k < 3; ++k) px[i + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(std::min(255, px[i + static_cast<std::size_t>(k)] + bgc[k] * (255 - a) / 255));
+                }
+                px[i + 3] = 255;
+            }
+            if (writePng(shotPath_, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), px)) std::println("screenshot written to {} ({}x{})", shotPath_, w, h);
+            else std::println(std::cerr, "could not write screenshot to {}", shotPath_);
+            shotPath_.clear();
+            shotDone_ = true;
+        }
+        return RenderStatus::Presented;
+    }
+
 RenderStatus Renderer::render(const DrawList& dl, FontAtlas& font, Color clear) {
+        if (soft_) return renderSoft(dl, font, clear);
         if (needInit_) {  // an earlier rebuild failed (GPU not back yet after resume): retry at a gentle pace
             if (std::chrono::steady_clock::now() < nextRebuild_) return RenderStatus::Failed;
             if (!rebuild()) return RenderStatus::Failed;
@@ -100,6 +143,7 @@ RenderStatus Renderer::render(const DrawList& dl, FontAtlas& font, Color clear) 
     }
 
 bool Renderer::rebuild() {
+        if (soft_) return true;   // nothing to lose on the CPU
         const std::uint32_t w = reqW_, h = reqH_;
         destroy();
         needInit_ = true;

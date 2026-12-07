@@ -92,6 +92,56 @@ void Window::setIcon(const std::vector<std::uint32_t>& argb, int size) {
     wl_display_flush(display_);
 }
 
+void Window::destroyShmBuffers() {
+    for (auto& b : shmBuffers_) {
+        if (b.buffer) wl_buffer_destroy(b.buffer);
+        b = {};
+    }
+    if (shmMap_) ::munmap(shmMap_, shmBytes_ * 2);
+    shmMap_ = nullptr;
+    shmBytes_ = 0;
+    shmW_ = shmH_ = 0;
+}
+
+bool Window::presentPixels(std::span<const std::uint8_t> rgba, int width, int height) {
+    if (!shm_ || !surface_ || width <= 0 || height <= 0 || rgba.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4) return false;
+    if (width != shmW_ || height != shmH_) {   // a new size: a new pool with two buffers
+        destroyShmBuffers();
+        const std::size_t bytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+        const int fd = ::memfd_create("window-pixels", MFD_CLOEXEC);
+        if (fd < 0) return false;
+        if (::ftruncate(fd, static_cast<off_t>(bytes * 2)) < 0) { ::close(fd); return false; }
+        void* map = ::mmap(nullptr, bytes * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        if (map == MAP_FAILED) { ::close(fd); return false; }
+        wl_shm_pool* pool = wl_shm_create_pool(shm_, fd, static_cast<int>(bytes * 2));
+        for (std::size_t i = 0; i < shmBuffers_.size(); ++i) {
+            shmBuffers_[i].buffer = wl_shm_pool_create_buffer(pool, static_cast<int>(i * bytes), width, height, width * 4, WL_SHM_FORMAT_ARGB8888);
+            static const wl_buffer_listener release = {[](void* d, wl_buffer*) { static_cast<ShmBuffer*>(d)->busy = false; }};
+            wl_buffer_add_listener(shmBuffers_[i].buffer, &release, &shmBuffers_[i]);
+        }
+        wl_shm_pool_destroy(pool);
+        ::close(fd);
+        shmMap_ = map;
+        shmBytes_ = bytes;
+        shmW_ = width;
+        shmH_ = height;
+    }
+    std::size_t pick = shmBuffers_.size();
+    for (std::size_t i = 0; i < shmBuffers_.size(); ++i)
+        if (!shmBuffers_[i].busy) { pick = i; break; }
+    if (pick == shmBuffers_.size()) return false;   // both are on screen or queued: the frame waits
+    auto* dst = static_cast<std::uint8_t*>(shmMap_) + pick * shmBytes_;
+    for (std::size_t i = 0; i < shmBytes_; i += 4) {   // RGBA -> the compositor's ARGB8888 (little endian: B, G, R, A)
+        dst[i] = rgba[i + 2]; dst[i + 1] = rgba[i + 1]; dst[i + 2] = rgba[i]; dst[i + 3] = rgba[i + 3];
+    }
+    shmBuffers_[pick].busy = true;
+    wl_surface_attach(surface_, shmBuffers_[pick].buffer, 0, 0);
+    wl_surface_damage_buffer(surface_, 0, 0, width, height);
+    wl_surface_commit(surface_);
+    wl_display_flush(display_);
+    return true;
+}
+
 void Window::requestFrame() {
     if (frameCb_) return;
     static const wl_callback_listener listener = {[](void* d, wl_callback* cb, std::uint32_t) {
@@ -694,6 +744,7 @@ const wl_data_source_listener& Window::dataSourceListener() {
 }
 
 void Window::destroy() {
+    destroyShmBuffers();
     if (repeatFd_ >= 0) ::close(repeatFd_);
     if (source_) wl_data_source_destroy(source_);
     if (offer_) wl_data_offer_destroy(offer_);

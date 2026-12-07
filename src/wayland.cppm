@@ -89,6 +89,11 @@ public:
     // Window icon from pixel data (xdg-toplevel-icon-v1): no installed icon files or .desktop entry needed.
     // `argb` is size*size premultiplied ARGB32 pixels. A no-op if the compositor lacks the protocol.
     void setIcon(const std::vector<std::uint32_t>& argb, int size);
+
+    // Puts a finished frame on the window without a GPU: `rgba` is width * height RGBA8 pixels (premultiplied by alpha, as the CPU
+    // renderer produces them), copied into a shared-memory buffer and committed. Two buffers alternate; false when both are still
+    // held by the compositor (try again with the next frame) or there is no wl_shm.
+    bool presentPixels(std::span<const std::uint8_t> rgba, int width, int height);
     void startMove() { if (toplevel_ && seat_) xdg_toplevel_move(toplevel_, seat_, inputSerial_); }
     void startResize(Edge e) {
         if (toplevel_ && seat_ && e != Edge::None) xdg_toplevel_resize(toplevel_, seat_, inputSerial_, static_cast<std::uint32_t>(e));
@@ -216,6 +221,12 @@ private:
     wl_callback* frameCb_ = nullptr;
     std::chrono::steady_clock::time_point frameAsked_{};
     std::string iconName_;
+    struct ShmBuffer { wl_buffer* buffer = nullptr; bool busy = false; };
+    std::array<ShmBuffer, 2> shmBuffers_{};
+    void* shmMap_ = nullptr;
+    std::size_t shmBytes_ = 0;
+    int shmW_ = 0, shmH_ = 0;
+    void destroyShmBuffers();
     bool maximized_ = false, fullscreen_ = false, focused_ = false, configured_ = false, closed_ = false,
          serverDeco_ = false;
 

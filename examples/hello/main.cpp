@@ -4,6 +4,7 @@
 //   ./hello                      opens the window (Esc closes it)
 //   ./hello --screenshot out.png renders one frame to a PNG and exits
 //   ./hello --soft out.png       the same frame, drawn on the CPU: no window and no GPU needed
+//   ./hello --software           opens the window but draws it on the CPU (this also happens by itself when Vulkan is unusable)
 //
 // It imports only darksister: no other part of any application.
 import std;
@@ -64,7 +65,9 @@ void draw(DrawList& dl, FontAtlas& font, float s, float width, float height, con
 
 int main(int argc, char** argv) {
     std::string screenshot, soft;
+    bool forceSoftware = false;
     for (int i = 1; i < argc; ++i) {
+        if (std::string_view(argv[i]) == "--software") forceSoftware = true;
         if (std::string_view(argv[i]) == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
         if (std::string_view(argv[i]) == "--soft" && i + 1 < argc) soft = argv[++i];
     }
@@ -117,6 +120,11 @@ int main(int argc, char** argv) {
     font.setSizes(15.0f * static_cast<float>(scale), 14.0f * static_cast<float>(scale));
 
     Renderer ren;
+    RendererConfig rc;
+    if (forceSoftware) rc.software = SoftwareMode::Always;
+    ren.configure(rc);
+    // Where a CPU-rendered frame goes. Always set it: then the renderer falls back by itself when Vulkan cannot start.
+    ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h) { return win.presentPixels(px, w, h); });
     if (auto r = ren.init(win.display(), win.surface()); !r) { std::println(std::cerr, "hello: {}", r.error()); return 1; }
     ren.setExtent(static_cast<std::uint32_t>(width * static_cast<float>(scale)), static_cast<std::uint32_t>(height * static_cast<float>(scale)));
     std::println("Vulkan device: {}   scale: {}x", ren.deviceName(), scale);

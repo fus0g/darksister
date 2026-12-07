@@ -13,7 +13,8 @@ It was written for the [Daemon IDE](https://github.com/fus0g/Daemon), which draw
 | Module | What it gives you |
 |---|---|
 | `darksister.wayland` | `Window`: xdg-shell window, server-side decorations, keyboard (xkbcommon, key repeat), pointer, scroll, clipboard, themed cursors, integer HiDPI scale, frame callbacks, background blur |
-| `darksister.vulkan` | `Renderer`: one instanced-quad pipeline, glyph and picture atlases, translucent window, glass (blurred) quads, device-loss recovery, PNG screenshots |
+| `darksister.vulkan` | `Renderer`: one instanced-quad pipeline, glyph and picture atlases, translucent window, glass (blurred) quads, device-loss recovery, PNG screenshots; falls back to the CPU renderer when Vulkan cannot start |
+| `darksister.raster` | `SoftRenderer`: draws a `DrawList` on the CPU with the same result as the Vulkan pipeline (used as the fallback when Vulkan is unusable, for tests, and for headless screenshots) |
 | `darksister.draw` | `DrawList` (rectangles, rounded rects, rings, glyphs, text on a grid or proportional, images) and `Color` |
 | `darksister.font` | `FontAtlas`: system font discovery, a code (monospace) face and a UI (proportional) face with kerning, a heading size, glyph rasterisation with stb_truetype, fallback faces, the icon font |
 | `darksister.image` | PNG, JPEG, GIF, BMP (stb_image) and SVG (NanoSVG) decoding, mip pyramids, an image atlas |
@@ -99,11 +100,22 @@ Everything a program might want to tune is an option you pass in, so the library
 | Option | What it controls |
 |---|---|
 | `WindowConfig` (`Window::create`) | the Wayland app id (match your `.desktop` file) and the themed icon name |
-| `RendererConfig` (`Renderer::configure`, before `init`) | the application name shown to the Vulkan driver, validation layers, which GPU, opaque window, simulated device loss |
+| `RendererConfig` (`Renderer::configure`, before `init`) | the application name shown to the Vulkan driver, validation layers, which GPU, opaque window, simulated device loss, `SoftwareMode` (Auto / Never / Always) |
 | `FontSources` (`FontAtlas::load`) | preferred code, UI and symbol font files, extra folders for the icon font |
 | `setLogSink` | where the library's few diagnostic messages go (default: stderr) |
 
 (The standard `XCURSOR_THEME` and `XCURSOR_SIZE` are honoured for the mouse cursor, as every Wayland client does.)
+
+## No usable Vulkan? It draws on the CPU
+
+Give the renderer a presenter and it falls back by itself when Vulkan cannot start (a virtual machine, an old GPU, no driver):
+
+```cpp
+ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h) { return win.presentPixels(px, w, h); });
+```
+
+`SoftRenderer` is the same renderer as a plain function, so tests and tools can render a `DrawList` to pixels with no window and no
+GPU (`hello --soft out.png`). On the example frame it matches the GPU's pixels to within 1/255 per channel.
 
 ## The icon font
 
