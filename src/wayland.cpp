@@ -9,6 +9,8 @@ module;
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "ext-background-effect-v1-client-protocol.h"
 #include "xdg-toplevel-icon-v1-client-protocol.h"
+#include "fractional-scale-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
 #include <fcntl.h>
 #include <cerrno>
 #include <poll.h>
@@ -47,6 +49,18 @@ std::expected<void, std::string> Window::create(std::string_view title, int widt
     toplevel_ = xdg_surface_get_toplevel(xdg_surface_);
     xdg_toplevel_add_listener(toplevel_, &toplevelListener(), this);
     setTitle(title);
+    forcedScale_ = config.forceScale;
+    if (viewporter_) viewport_ = wp_viewporter_get_viewport(viewporter_, surface_);
+    if (fscaleMgr_ && viewport_) {   // the compositor tells us its (possibly fractional) scale for this window
+        fscale_ = wp_fractional_scale_manager_v1_get_fractional_scale(fscaleMgr_, surface_);
+        static const wp_fractional_scale_v1_listener l = {[](void* d, wp_fractional_scale_v1*, std::uint32_t scale) {
+            auto* w = static_cast<Window*>(d);
+            w->fractional120_ = static_cast<int>(scale);
+            w->applyScale();
+        }};
+        wp_fractional_scale_v1_add_listener(fscale_, &l, this);
+    }
+    applyScale();   // a forced scale must be in place before the first buffer is attached
     xdg_toplevel_set_app_id(toplevel_, config.appId.c_str());
     iconName_ = config.iconName.empty() ? config.appId : config.iconName;
     xdg_toplevel_set_min_size(toplevel_, 480, 320);
@@ -290,6 +304,10 @@ void Window::onGlobal(wl_registry* reg, std::uint32_t name, const char* iface, s
         wl_output_add_listener(out, &outputListener(), this);
     } else if (i == wl_data_device_manager_interface.name) {
         data_mgr_ = static_cast<wl_data_device_manager*>(wl_registry_bind(reg, name, &wl_data_device_manager_interface, std::min(ver, 3u)));
+    } else if (i == wp_viewporter_interface.name) {
+        viewporter_ = static_cast<wp_viewporter*>(wl_registry_bind(reg, name, &wp_viewporter_interface, 1));
+    } else if (i == wp_fractional_scale_manager_v1_interface.name) {
+        fscaleMgr_ = static_cast<wp_fractional_scale_manager_v1*>(wl_registry_bind(reg, name, &wp_fractional_scale_manager_v1_interface, 1));
     } else if (i == zxdg_decoration_manager_v1_interface.name) {
         decoration_mgr_ = static_cast<zxdg_decoration_manager_v1*>(wl_registry_bind(reg, name, &zxdg_decoration_manager_v1_interface, 1));
     }
@@ -329,7 +347,7 @@ const wl_surface_listener& Window::surfaceListener() {
         l.preferred_buffer_scale = [](void* d, wl_surface*, std::int32_t s) {
             auto* w = static_cast<Window*>(d);
             w->usePreferredScale_ = true;
-            w->setScale(std::max(1, s));
+            w->setIntScale(std::max(1, s));
         };
         l.preferred_buffer_transform = [](void*, wl_surface*, std::uint32_t) {};
         return l;
@@ -342,13 +360,27 @@ void Window::updateScaleFromOutputs() {
     int best = 1;
     for (wl_output* e : entered_)
         for (auto& o : outputs_) if (o.output == e) best = std::max(best, o.scale);
-    setScale(best);
+    setIntScale(best);
 }
 
-void Window::setScale(int s) {
-    if (s == scale_) return;
-    scale_ = s;
-    wl_surface_set_buffer_scale(surface_, s);
+void Window::applyScale() {
+    // Fractional mode (wp_viewporter + a fractional scale, or a forced one): the buffer has scale 1 and is round(size * scale)
+    // pixels; the viewport tells the compositor it covers the logical size. Otherwise the whole-number buffer scale.
+    const bool viaViewport = viewport_ && (forcedScale_ > 0 || fractional120_ > 0);
+    float eff = static_cast<float>(intScale_);
+    if (viaViewport) eff = forcedScale_ > 0 ? forcedScale_ : static_cast<float>(fractional120_) / 120.0f;
+    if (!surface_) { scale_ = eff; return; }
+    if (viaViewport) {
+        wl_surface_set_buffer_scale(surface_, 1);
+        if (width_ > 0 && height_ > 0) wp_viewport_set_destination(viewport_, width_, height_);
+    } else {
+        if (viewport_) wp_viewport_set_destination(viewport_, -1, -1);   // unset
+        wl_surface_set_buffer_scale(surface_, intScale_);
+    }
+    const bool changed = eff != scale_ || viaViewport != usingViewport_;
+    usingViewport_ = viaViewport;
+    if (!changed) return;
+    scale_ = eff;
     loadCursorTheme();
     updateBlur();
     if (configured_ && onResize) onResize(width_, height_, scale_);
@@ -361,6 +393,7 @@ const xdg_surface_listener& Window::xdgSurfaceListener() {
             auto* w = static_cast<Window*>(d);
             xdg_surface_ack_configure(s, serial);
             if (w->pendingW_ > 0 && w->pendingH_ > 0) { w->width_ = w->pendingW_; w->height_ = w->pendingH_; }
+            if (w->usingViewport_ && w->width_ > 0 && w->height_ > 0) wp_viewport_set_destination(w->viewport_, w->width_, w->height_);
             w->maximized_ = w->pendingMaximized_;
             w->fullscreen_ = w->pendingFullscreen_;
             bool activated = w->pendingActivated_;
@@ -632,7 +665,7 @@ void Window::loadCursorTheme() {
     if (theme_) wl_cursor_theme_destroy(theme_);
     const char* env = std::getenv("XCURSOR_SIZE");
     int size = env ? std::max(8, std::atoi(env)) : 24;
-    theme_ = wl_cursor_theme_load(std::getenv("XCURSOR_THEME"), size * scale_, shm_);
+    theme_ = wl_cursor_theme_load(std::getenv("XCURSOR_THEME"), size * cursorScale(), shm_);
     if (!cursorSurface_) cursorSurface_ = wl_compositor_create_surface(compositor_);
     if (pointer_) applyCursor();
 }
@@ -658,12 +691,12 @@ void Window::applyCursor() {
         if ((c = wl_cursor_theme_get_cursor(theme_, n))) break;
     if (!c && (c = wl_cursor_theme_get_cursor(theme_, "left_ptr")) == nullptr) return;
     wl_cursor_image* img = c->images[0];
-    wl_surface_set_buffer_scale(cursorSurface_, scale_);
+    wl_surface_set_buffer_scale(cursorSurface_, cursorScale());
     wl_surface_attach(cursorSurface_, wl_cursor_image_get_buffer(img), 0, 0);
     wl_surface_damage_buffer(cursorSurface_, 0, 0, static_cast<int>(img->width), static_cast<int>(img->height));
     wl_surface_commit(cursorSurface_);
-    wl_pointer_set_cursor(pointer_, pointerSerial_, cursorSurface_, static_cast<int>(img->hotspot_x) / scale_,
-                          static_cast<int>(img->hotspot_y) / scale_);
+    wl_pointer_set_cursor(pointer_, pointerSerial_, cursorSurface_, static_cast<int>(img->hotspot_x) / cursorScale(),
+                          static_cast<int>(img->hotspot_y) / cursorScale());
 }
 
 const wl_data_offer_listener& Window::offerListener() {

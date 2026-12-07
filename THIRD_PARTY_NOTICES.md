@@ -13,5 +13,7 @@ darksister itself is MIT-licensed (`LICENSE`). It bundles the following third-pa
 | `third_party/wayland/xdg-decoration-unstable-v1.xml` | xdg-decoration protocol | MIT-style (text in the file header) |
 | `third_party/wayland/ext-background-effect-v1.xml` | ext-background-effect protocol | MIT-style (text in the file header) |
 | `third_party/wayland/xdg-toplevel-icon-v1.xml` | xdg-toplevel-icon protocol | MIT-style (text in the file header) |
+| `third_party/wayland/fractional-scale-v1.xml` | fractional-scale protocol | MIT-style (text in the file header) |
+| `third_party/wayland/viewporter.xml` | viewporter protocol | MIT-style (text in the file header) |
 
 The icon font is optional at run time: without it, vector icons drawn by the application still work.

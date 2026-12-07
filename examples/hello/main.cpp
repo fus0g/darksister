@@ -4,6 +4,7 @@
 //   ./hello                      opens the window (Esc closes it)
 //   ./hello --screenshot out.png renders one frame to a PNG and exits
 //   ./hello --soft out.png       the same frame, drawn on the CPU: no window and no GPU needed
+//   ./hello --scale 1.5          pretends the screen is at 150% (needs wp_viewporter)
 //   ./hello --software           opens the window but draws it on the CPU (this also happens by itself when Vulkan is unusable)
 //
 // It imports only darksister: no other part of any application.
@@ -66,8 +67,10 @@ void draw(DrawList& dl, FontAtlas& font, float s, float width, float height, con
 int main(int argc, char** argv) {
     std::string screenshot, soft;
     bool forceSoftware = false;
+    float forceScale = 0;
     for (int i = 1; i < argc; ++i) {
         if (std::string_view(argv[i]) == "--software") forceSoftware = true;
+        if (std::string_view(argv[i]) == "--scale" && i + 1 < argc) forceScale = std::stof(argv[++i]);
         if (std::string_view(argv[i]) == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
         if (std::string_view(argv[i]) == "--soft" && i + 1 < argc) soft = argv[++i];
     }
@@ -93,13 +96,13 @@ int main(int argc, char** argv) {
     LineEdit field;
     field.set("Hello, Wayland");
     bool running = true, dirty = true;
-    int scale = 1;
+    float scale = 1;
     float width = 900, height = 560;
 
-    win.onResize = [&](int w, int h, int s) {
+    win.onResize = [&](int w, int h, float s) {
         width = static_cast<float>(w);
         height = static_cast<float>(h);
-        if (s != scale) { scale = s; font.setSizes(15.0f * static_cast<float>(s), 14.0f * static_cast<float>(s)); }
+        if (s != scale) { scale = s; font.setSizes(15.0f * s, 14.0f * s); }
         dirty = true;
     };
     win.onKey = [&](const KeyEvent& k) {
@@ -110,14 +113,14 @@ int main(int argc, char** argv) {
     };
     win.onClose = [&] { running = false; };
 
-    if (auto r = win.create("darksister - hello", 900, 560, {.appId = "darksister-hello"}); !r) {
+    if (auto r = win.create("darksister - hello", 900, 560, {.appId = "darksister-hello", .forceScale = forceScale}); !r) {
         std::println(std::cerr, "hello: {}", r.error());
         return 1;
     }
     scale = win.scale();
     width = static_cast<float>(win.width());
     height = static_cast<float>(win.height());
-    font.setSizes(15.0f * static_cast<float>(scale), 14.0f * static_cast<float>(scale));
+    font.setSizes(15.0f * scale, 14.0f * scale);
 
     Renderer ren;
     RendererConfig rc;
@@ -126,7 +129,7 @@ int main(int argc, char** argv) {
     // Where a CPU-rendered frame goes. Always set it: then the renderer falls back by itself when Vulkan cannot start.
     ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h) { return win.presentPixels(px, w, h); });
     if (auto r = ren.init(win.display(), win.surface()); !r) { std::println(std::cerr, "hello: {}", r.error()); return 1; }
-    ren.setExtent(static_cast<std::uint32_t>(width * static_cast<float>(scale)), static_cast<std::uint32_t>(height * static_cast<float>(scale)));
+    ren.setExtent(static_cast<std::uint32_t>(physical(win.width(), scale)), static_cast<std::uint32_t>(physical(win.height(), scale)));
     std::println("Vulkan device: {}   scale: {}x", ren.deviceName(), scale);
 
     DrawList dl;
@@ -138,8 +141,9 @@ int main(int argc, char** argv) {
         const auto now = std::chrono::steady_clock::now();
         if (screenshot.empty() && now - lastBlink > std::chrono::milliseconds(530)) { caretOn = !caretOn; lastBlink = now; dirty = true; }
         if (!dirty || !win.configured()) continue;
-        ren.setExtent(static_cast<std::uint32_t>(width * static_cast<float>(scale)), static_cast<std::uint32_t>(height * static_cast<float>(scale)));
-        draw(dl, font, static_cast<float>(scale), width * static_cast<float>(scale), height * static_cast<float>(scale), field, caretOn);
+        const int pw = physical(static_cast<int>(width), scale), ph = physical(static_cast<int>(height), scale);
+        ren.setExtent(static_cast<std::uint32_t>(pw), static_cast<std::uint32_t>(ph));
+        draw(dl, font, scale, static_cast<float>(pw), static_cast<float>(ph), field, caretOn);
         if (ren.render(dl, font, kBackground) == RenderStatus::Presented) ++frames;
         if (screenshot.empty()) { dirty = false; continue; }
         // Screenshot mode: let a few frames settle, ask for one capture, and leave when it has been written.

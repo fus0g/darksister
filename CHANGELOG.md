@@ -3,6 +3,14 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.3.0] - 2026-12-07
+
+### Added
+- Fractional scaling: `Window` follows the compositor's `wp_fractional_scale_v1` (125%, 150%, ...) through `wp_viewporter`; the buffer is `round(size * scale)` pixels. `physical(logical, scale)` rounds a length the same way. `WindowConfig::forceScale` pretends to a scale for testing, and `hello --scale 1.5` shows it.
+
+### Changed
+- **API:** `Window::scale()` returns a `float` and `Window::onResize` takes `(int w, int h, float scale)` (was `int`). Compositors without the protocols keep the whole-number scale as before.
+
 ## [0.2.1] - 2026-12-07
 
 ### Changed

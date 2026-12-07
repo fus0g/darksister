@@ -114,7 +114,16 @@ static void testLineEdit() {
 }
 
 
+static void testScale() {
+    CHECK(physical(900, 1.0f) == 900 && physical(900, 2.0f) == 1800);
+    CHECK(physical(900, 1.25f) == 1125 && physical(901, 1.25f) == 1126);   // round(1126.25)
+    CHECK(physical(1280, 1.5f) == 1920 && physical(333, 1.5f) == 500);     // round(499.5) rounds up
+    CHECK(physical(800, 1.75f) == 1400 && physical(3, 1.25f) == 4);
+    CHECK(physical(10.0f, 1.25f) == 13.0f && physical(1.0f, 1.5f) == 2.0f);
+}
+
 void runUiTests() {
+    testScale();
     testLineEdit();
     testIconToolkit();
     testDrawList();

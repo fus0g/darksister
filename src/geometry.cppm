@@ -12,4 +12,9 @@ struct Rect {
     float bottom() const { return y + h; }
 };
 
+// A length in logical pixels as physical pixels at `scale` (1.25, 1.5, ...): rounded to the nearest, which is what Wayland expects for a
+// buffer (round(width * scale)). Use it for every size and position that must land on a whole device pixel.
+inline int physical(int logical, float scale) { return static_cast<int>(std::lround(static_cast<float>(logical) * scale)); }
+inline float physical(float logical, float scale) { return std::round(logical * scale); }
+
 }  // namespace darksister

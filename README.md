@@ -12,7 +12,7 @@ It was written for the [Daemon IDE](https://github.com/fus0g/Daemon), which draw
 
 | Module | What it gives you |
 |---|---|
-| `darksister.wayland` | `Window`: xdg-shell window, server-side decorations, keyboard (xkbcommon, key repeat), pointer, scroll, clipboard, themed cursors, integer HiDPI scale, frame callbacks, background blur |
+| `darksister.wayland` | `Window`: xdg-shell window, server-side decorations, keyboard (xkbcommon, key repeat), pointer, scroll, clipboard, themed cursors, HiDPI with fractional scales (125%, 150%, ...), frame callbacks, background blur |
 | `darksister.vulkan` | `Renderer`: one instanced-quad pipeline, glyph and picture atlases, translucent window, glass (blurred) quads, device-loss recovery, PNG screenshots; falls back to the CPU renderer when Vulkan cannot start |
 | `darksister.raster` | `SoftRenderer`: draws a `DrawList` on the CPU with the same result as the Vulkan pipeline (used as the fallback when Vulkan is unusable, for tests, and for headless screenshots) |
 | `darksister.draw` | `DrawList` (rectangles, rounded rects, rings, glyphs, text on a grid or proportional, images) and `Color` |
@@ -73,6 +73,7 @@ A complete program is `examples/hello/main.cpp`. The shape of every darksister p
 import std;
 import darksister.draw;
 import darksister.font;
+import darksister.geometry;
 import darksister.vulkan;
 import darksister.wayland;
 using namespace darksister;
@@ -81,10 +82,10 @@ int main() {
     FontAtlas font;   font.load();                       // finds system fonts; options: FontSources
     Window win;       win.create("My app", 900, 560, {.appId = "my-app"});
     Renderer ren;     ren.init(win.display(), win.surface());
-    font.setSizes(15.0f * win.scale(), 14.0f * win.scale());
+    font.setSizes(15.0f * win.scale(), 14.0f * win.scale());       // win.scale() is a float: 1, 1.25, 1.5, 2 ...
     DrawList dl;
     while (win.pump(250)) {                              // dispatches events; callbacks: onKey, onPointerMove, onResize...
-        ren.setExtent(win.width() * win.scale(), win.height() * win.scale());
+        ren.setExtent(physical(win.width(), win.scale()), physical(win.height(), win.scale()));   // round(size * scale)
         dl.clear();
         dl.rect(font, 40, 40, 300, 120, Color::rgb(0x15171d), 14);
         dl.uiText(font, 60, 60, "Hello", Color::rgb(0xd6d9e0));
@@ -99,7 +100,7 @@ Everything a program might want to tune is an option you pass in, so the library
 
 | Option | What it controls |
 |---|---|
-| `WindowConfig` (`Window::create`) | the Wayland app id (match your `.desktop` file) and the themed icon name |
+| `WindowConfig` (`Window::create`) | the Wayland app id (match your `.desktop` file), the themed icon name, and a forced scale for testing |
 | `RendererConfig` (`Renderer::configure`, before `init`) | the application name shown to the Vulkan driver, validation layers, which GPU, opaque window, simulated device loss, `SoftwareMode` (Auto / Never / Always) |
 | `FontSources` (`FontAtlas::load`) | preferred code, UI and symbol font files, extra folders for the icon font |
 | `setLogSink` | where the library's few diagnostic messages go (default: stderr) |
@@ -126,7 +127,7 @@ and in any folder you list in `FontSources::iconDirs`. Programs that are install
 
 ## Limits to know about
 
-- Linux, Wayland and Vulkan only. There is no X11 or software fallback.
+- Linux and Wayland only for now. There is no X11 backend yet. (Without a usable Vulkan driver it draws on the CPU.)
 - The C++23 module toolchain is young: use a recent GCC and CMake. Installed C++ module packages are fragile across compilers and
   flags, so darksister is consumed from source (FetchContent or `add_subdirectory`); there is no `install(EXPORT)` package.
 - It is a rendering and windowing layer, not a widget set: layout, focus, buttons, lists and so on are yours to build

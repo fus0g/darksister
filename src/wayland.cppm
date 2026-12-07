@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // darksister.wayland — the windowing layer: a native Wayland client (xdg-shell, xkbcommon,
-// wl_data_device clipboard, themed cursors, integer HiDPI scale).
+// wl_data_device clipboard, themed cursors, HiDPI with fractional scales such as 125% and 150%).
 module;
 #include <wayland-client.h>
 #include <wayland-cursor.h>
@@ -10,6 +10,8 @@ module;
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "ext-background-effect-v1-client-protocol.h"
 #include "xdg-toplevel-icon-v1-client-protocol.h"
+#include "fractional-scale-v1-client-protocol.h"
+#include "viewporter-client-protocol.h"
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/mman.h>
@@ -27,12 +29,14 @@ export namespace darksister {
 struct WindowConfig {
     std::string appId = "darksister";
     std::string iconName;
+    float forceScale = 0;   // > 0: use this scale instead of the compositor's (needs wp_viewporter); for testing 125% on a 100% screen
 };
 
 class Window {
 public:
     // ---- callbacks (all coordinates are logical pixels; sizes exclude the buffer scale)
-    std::function<void(int w, int h, int scale)> onResize;
+    // `scale` is the factor from logical to physical pixels: 1, 1.25, 1.5, 2 ... A buffer for the window is round(size * scale) pixels.
+    std::function<void(int w, int h, float scale)> onResize;
     std::function<void(const KeyEvent&)> onKey;
     std::function<void(float x, float y)> onPointerMove;
     std::function<void(Button, bool pressed, float x, float y)> onPointerButton;
@@ -59,7 +63,7 @@ public:
     void updateBlur();
     int width() const { return width_; }
     int height() const { return height_; }
-    int scale() const { return scale_; }
+    float scale() const { return scale_; }
     bool configured() const { return configured_; }
     // Frame pacing: ask the compositor for a callback with the next commit. While one is outstanding the
     // window may be hidden/occluded, so the app should not render (see frameWait()).
@@ -214,7 +218,18 @@ private:
     std::vector<Output> outputs_;
     std::vector<wl_output*> entered_;
     bool usePreferredScale_ = false;
-    int scale_ = 1;
+    float scale_ = 1;                 // what the program sees: the factor from logical to physical pixels
+    int intScale_ = 1;                // the whole-number scale the compositor reports (wl_output / preferred_buffer_scale)
+    int fractional120_ = 0;           // wp_fractional_scale's preferred scale in 120ths (0: none sent)
+    float forcedScale_ = 0;
+    bool usingViewport_ = false;      // fractional mode: buffer scale 1, the viewport maps the buffer to the logical size
+    wp_fractional_scale_manager_v1* fscaleMgr_ = nullptr;
+    wp_fractional_scale_v1* fscale_ = nullptr;
+    wp_viewporter* viewporter_ = nullptr;
+    wp_viewport* viewport_ = nullptr;
+    void applyScale();
+    void setIntScale(int s) { intScale_ = s; applyScale(); }
+    int cursorScale() const { return std::max(1, static_cast<int>(std::ceil(scale_))); }
     int width_ = 1280, height_ = 800;
     int pendingW_ = 0, pendingH_ = 0;
     bool pendingMaximized_ = false, pendingFullscreen_ = false, pendingActivated_ = false;
