@@ -76,7 +76,9 @@ public:
     // How a frame reaches the screen when the CPU renderer is in use (it has no swapchain): pass Window::presentPixels. Without it
     // the CPU renderer cannot be used and init() fails when Vulkan does.
     using Presenter = std::function<bool(std::span<const std::uint8_t> rgba, int width, int height)>;
-    void setSoftwarePresenter(Presenter presenter) { present_ = std::move(presenter); }
+    // `supportsAlpha`: whether what the presenter shows can be translucent (Window::supportsAlpha()). An X11 window cannot: then the
+    // frames are drawn opaque, because pixels premultiplied by an alpha the window ignores would come out too dark.
+    void setSoftwarePresenter(Presenter presenter, bool supportsAlpha = true) { present_ = std::move(presenter); presentAlpha_ = supportsAlpha; }
     bool software() const { return soft_; }   // true when frames are drawn on the CPU
 
     // `wlDisplay` / `wlSurface` are the wl_display* and wl_surface* of the window.
@@ -237,6 +239,7 @@ private:
     bool soft_ = false;
     SoftRenderer sr_;
     Presenter present_;
+    bool presentAlpha_ = true;
     std::vector<std::uint8_t> softPx_;
     RenderStatus renderSoft(const DrawList& dl, FontAtlas& font, Color clear);
     std::expected<void, std::string> initSoft();

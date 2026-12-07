@@ -6,6 +6,7 @@ uses [Semantic Versioning](https://semver.org/); while the major version is 0, a
 ## [Unreleased]
 
 ### Added
+- X11 support: `Window` opens an X11 window when no Wayland compositor answers (or `WindowConfig::backend` says so), with the same callbacks and coordinates: keyboard (core mapping, Caps Lock, AltGr, keypad, server auto-repeat folded into `repeat`), pointer and wheel, focus, resize, maximize / fullscreen / minimize, move and resize by the window manager, title and icon, cursors, the CLIPBOARD selection both ways, `Xft.dpi` scaling, and `presentPixels` with a cached frame that answers Expose. X11 is CPU-rendered (Vulkan on X11 needs libxcb), opaque, and `Window::supportsAlpha()` says so; pass it to `Renderer::setSoftwarePresenter`. `darksister.x11window` is the backend. The window tests run with `DARKSISTER_TEST_WINDOWS=1`.
 - `darksister.x11`: a client for the X11 core protocol, spoken directly over the display's socket (no libxcb, no Xlib): authentication from `$XAUTHORITY`, requests and replies, events, BIG-REQUESTS, windows, properties, atoms, images (in strips), cursors, selections and the keyboard mapping. It is the base of the X11 window backend.
 
 ## [0.5.0] - 2026-12-07

@@ -5,6 +5,7 @@
 //   ./hello --screenshot out.png renders one frame to a PNG and exits
 //   ./hello --soft out.png       the same frame, drawn on the CPU: no window and no GPU needed
 //   ./hello --scale 1.5          pretends the screen is at 150% (needs wp_viewporter)
+//   ./hello --x11                opens the window on an X11 display (CPU rendering); the default is Wayland, then X11
 //   ./hello --software           opens the window but draws it on the CPU (this also happens by itself when Vulkan is unusable)
 //
 // It imports only darksister: no other part of any application.
@@ -102,8 +103,10 @@ int main(int argc, char** argv) {
     std::string screenshot, soft;
     bool forceSoftware = false;
     float forceScale = 0;
+    WindowBackend backend = WindowBackend::Auto;
     for (int i = 1; i < argc; ++i) {
         if (std::string_view(argv[i]) == "--software") forceSoftware = true;
+        if (std::string_view(argv[i]) == "--x11") backend = WindowBackend::X11;
         if (std::string_view(argv[i]) == "--scale" && i + 1 < argc) forceScale = std::stof(argv[++i]);
         if (std::string_view(argv[i]) == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
         if (std::string_view(argv[i]) == "--soft" && i + 1 < argc) soft = argv[++i];
@@ -147,7 +150,7 @@ int main(int argc, char** argv) {
     };
     win.onClose = [&] { running = false; };
 
-    if (auto r = win.create("darksister - hello", 900, 560, {.appId = "darksister-hello", .forceScale = forceScale}); !r) {
+    if (auto r = win.create("darksister - hello", 900, 560, {.backend = backend, .appId = "darksister-hello", .forceScale = forceScale}); !r) {
         std::println(std::cerr, "hello: {}", r.error());
         return 1;
     }
@@ -161,7 +164,7 @@ int main(int argc, char** argv) {
     if (forceSoftware) rc.software = SoftwareMode::Always;
     ren.configure(rc);
     // Where a CPU-rendered frame goes. Always set it: then the renderer falls back by itself when Vulkan cannot start.
-    ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h) { return win.presentPixels(px, w, h); });
+    ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h) { return win.presentPixels(px, w, h); }, win.supportsAlpha());
     if (auto r = ren.init(win.display(), win.surface()); !r) { std::println(std::cerr, "hello: {}", r.error()); return 1; }
     ren.setExtent(static_cast<std::uint32_t>(physical(win.width(), scale)), static_cast<std::uint32_t>(physical(win.height(), scale)));
     std::println("Vulkan device: {}   scale: {}x", ren.deviceName(), scale);

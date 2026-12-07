@@ -40,7 +40,7 @@ std::expected<void, std::string> Renderer::initSoft() {
         if (!present_) return std::unexpected("no presenter for the CPU renderer");
         soft_ = true;
         deviceName_ = "CPU (software renderer)";
-        translucent_ = !noAlpha_;   // a shared-memory buffer carries alpha like any Wayland buffer
+        translucent_ = !noAlpha_ && presentAlpha_;   // a shared-memory buffer carries alpha like any Wayland buffer; an X11 window does not
         probed_ = true;
         needInit_ = false;
         return {};
@@ -48,7 +48,7 @@ std::expected<void, std::string> Renderer::initSoft() {
 
 std::expected<void, std::string> Renderer::init(void* wlDisplay, void* wlSurface) {
         soft_ = false;
-        if (cfg_.software == SoftwareMode::Always) return initSoft();
+        if (cfg_.software == SoftwareMode::Always || !wlDisplay || !wlSurface) return initSoft();   // (no Wayland handles: X11 has no GPU path here)
         try {
             display_ = static_cast<wl_display*>(wlDisplay);
             wlSurface_ = static_cast<wl_surface*>(wlSurface);

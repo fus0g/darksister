@@ -269,6 +269,24 @@ bool Connection::pendingEvents() {
     return !events_.empty();
 }
 
+const Event* Connection::peekEvent() {
+    while (readSome(0)) {}
+    parse();
+    return events_.empty() ? nullptr : &events_.front();
+}
+
+std::optional<Event> Connection::waitEvent(const std::function<bool(const Event&)>& match, int timeoutMs) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(timeoutMs, 0));
+    while (true) {
+        parse();
+        for (auto it = events_.begin(); it != events_.end(); ++it)
+            if (match(*it)) { Event e = std::move(*it); events_.erase(it); return e; }
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+        if (left <= 0 || !alive()) return std::nullopt;
+        readSome(static_cast<int>(left));
+    }
+}
+
 std::optional<Event> Connection::nextEvent(int timeoutMs) {
     parse();
     if (events_.empty()) {

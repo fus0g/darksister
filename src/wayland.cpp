@@ -27,9 +27,12 @@ namespace darksister {
 std::expected<void, std::string> Window::create(std::string_view title, int width, int height, const WindowConfig& config) {
     width_ = width;
     height_ = height;
+    if (config.backend == WindowBackend::X11) return createX11(title, width, height, config);
     display_ = wl_display_connect(nullptr);
-    if (!display_)
+    if (!display_) {
+        if (config.backend == WindowBackend::Auto) return createX11(title, width, height, config);   // no compositor: try an X server
         return std::unexpected("cannot connect to a Wayland compositor (is WAYLAND_DISPLAY / XDG_RUNTIME_DIR set?)");
+    }
 
     registry_ = wl_display_get_registry(display_);
     wl_registry_add_listener(registry_, &registryListener(), this);
@@ -84,6 +87,7 @@ std::expected<void, std::string> Window::create(std::string_view title, int widt
 }
 
 void Window::setIcon(const std::vector<std::uint32_t>& argb, int size) {
+    if (x11_) { x11_->setIcon(argb, size); return; }
     if (!icon_mgr_ || !shm_ || !toplevel_ || size <= 0 || argb.size() < static_cast<std::size_t>(size) * size) return;
     const std::size_t bytes = static_cast<std::size_t>(size) * size * 4;
     int fd = ::memfd_create("window-icon", MFD_CLOEXEC);
@@ -118,6 +122,7 @@ void Window::destroyShmBuffers() {
 }
 
 bool Window::presentPixels(std::span<const std::uint8_t> rgba, int width, int height) {
+    if (x11_) return x11_->presentPixels(rgba, width, height);
     if (!shm_ || !surface_ || width <= 0 || height <= 0 || rgba.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4) return false;
     if (width != shmW_ || height != shmH_) {   // a new size: a new pool with two buffers
         destroyShmBuffers();
@@ -157,6 +162,7 @@ bool Window::presentPixels(std::span<const std::uint8_t> rgba, int width, int he
 }
 
 void Window::requestFrame() {
+    if (x11_) return;   // X11 has no frame callbacks: the program may draw whenever it likes
     if (frameCb_) return;
     static const wl_callback_listener listener = {[](void* d, wl_callback* cb, std::uint32_t) {
         auto* w = static_cast<Window*>(d);
@@ -173,7 +179,30 @@ long long Window::frameWaitMs() const {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - frameAsked_).count();
 }
 
+std::expected<void, std::string> Window::createX11(std::string_view title, int width, int height, const WindowConfig& config) {
+    auto w = X11Window::open(*this, title, width, height, config.appId, config.forceScale);
+    if (!w) return std::unexpected("cannot open an X11 window: " + w.error());
+    x11_ = std::move(*w);
+    return {};
+}
+
 bool Window::pump(int timeoutMs) {
+    if (x11_) {   // X11: the display's socket and the watched descriptors
+        std::vector<pollfd> fds = {{x11_->fd(), POLLIN, 0}};
+        for (const auto& w : watches_) fds.push_back({w.fd, POLLIN, 0});
+        const int r = x11_->hasPending() ? 0 : ::poll(fds.data(), static_cast<nfds_t>(fds.size()), timeoutMs);
+        if (!x11_->dispatch()) return false;   // dispatch() also reads what has arrived
+        if (r > 0) {
+            std::vector<int> ready;
+            for (std::size_t i = 1; i < fds.size(); ++i)
+                if (fds[i].revents & (POLLIN | POLLHUP | POLLERR)) ready.push_back(fds[i].fd);
+            for (int fd : ready) {
+                auto it = std::ranges::find(watches_, fd, &Watch::fd);
+                if (it != watches_.end()) { auto cb = it->cb; cb(); }
+            }
+        }
+        return true;
+    }
     while (wl_display_prepare_read(display_) != 0) wl_display_dispatch_pending(display_);
     // A full socket (EAGAIN) leaves requests unsent: also wait for POLLOUT so they go out as soon as possible.
     const bool blocked = wl_display_flush(display_) < 0 && errno == EAGAIN;
@@ -222,6 +251,7 @@ void Window::updateBlur() {
 }
 
 void Window::setClipboard(std::string text) {
+    if (x11_) { x11_->setClipboard(std::move(text)); return; }
     if (!data_mgr_ || !data_device_) return;
     clipboard_ = std::move(text);
     if (source_) wl_data_source_destroy(source_);
@@ -234,6 +264,7 @@ void Window::setClipboard(std::string text) {
 }
 
 std::string Window::clipboard() {
+    if (x11_) return x11_->clipboard();
     if (source_) return clipboard_;  // we own the selection
     if (!offer_) return {};
     const char* mime = nullptr;
@@ -777,6 +808,7 @@ const wl_data_source_listener& Window::dataSourceListener() {
 }
 
 void Window::destroy() {
+    x11_.reset();
     destroyShmBuffers();
     if (repeatFd_ >= 0) ::close(repeatFd_);
     if (source_) wl_data_source_destroy(source_);

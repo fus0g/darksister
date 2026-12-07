@@ -12,7 +12,8 @@ It was written for the [Daemon IDE](https://github.com/fus0g/Daemon), which draw
 
 | Module | What it gives you |
 |---|---|
-| `darksister.wayland` | `Window`: xdg-shell window, server-side decorations, keyboard (xkbcommon, key repeat), pointer, scroll, clipboard, themed cursors, HiDPI with fractional scales (125%, 150%, ...), frame callbacks, background blur |
+| `darksister.x11` / `darksister.x11window` | the X11 backend of `Window`: a client for the X11 core protocol spoken directly over the display's socket (no libxcb, no Xlib), and the window built on it: input, clipboard, cursors, window-manager state, `PutImage` presentation |
+| `darksister.wayland` | `Window` (Wayland, or X11 when there is no compositor): xdg-shell window, server-side decorations, keyboard (xkbcommon, key repeat), pointer, scroll, clipboard, themed cursors, HiDPI with fractional scales (125%, 150%, ...), frame callbacks, background blur |
 | `darksister.vulkan` | `Renderer`: one instanced-quad pipeline, glyph and picture atlases, translucent window, glass (blurred) quads, device-loss recovery, PNG screenshots; falls back to the CPU renderer when Vulkan cannot start |
 | `darksister.raster` | `SoftRenderer`: draws a `DrawList` on the CPU with the same result as the Vulkan pipeline (used as the fallback when Vulkan is unusable, for tests, and for headless screenshots) |
 | `darksister.draw` | `DrawList` (rectangles, rounded rects, rings, glyphs, text on a grid or proportional, images) and `Color` |
@@ -130,6 +131,20 @@ every frame costs a lookup. `FontAtlas::shapeUi` gives the glyphs and their clus
 The code font (`DrawList::text`) stays on a fixed character grid on purpose, as an editor needs: one cell per code point, with
 the same font fallback for missing characters, but no shaping.
 
+## Wayland and X11
+
+`Window::create` picks the windowing system: a Wayland compositor if one answers, otherwise an X server (`$DISPLAY`). Force one with
+`WindowConfig::backend`. Nothing else in your program changes: the same callbacks, the same logical coordinates and scale, the same
+`presentPixels` and clipboard. Two things to do for X11 to look right, both one line:
+
+```cpp
+ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h) { return win.presentPixels(px, w, h); },
+                         win.supportsAlpha());   // false on X11: the frame is drawn opaque
+```
+
+(`win.display()` and `win.surface()` are null on X11, and `Renderer::init` then goes straight to the CPU renderer.) The scale on X11 comes from
+`Xft.dpi` (120 dpi is 125%, 144 dpi is 150%) unless `WindowConfig::forceScale` is set.
+
 ## Vector paths
 
 ```cpp
@@ -153,7 +168,10 @@ and in any folder you list in `FontSources::iconDirs`. Programs that are install
 
 ## Limits to know about
 
-- Linux and Wayland only for now. There is no X11 backend yet. (Without a usable Vulkan driver it draws on the CPU.)
+- Linux only. Wayland is the main target (GPU rendering, translucency, blur). **X11 works too**, with CPU rendering only: a Vulkan surface
+  on X11 needs libxcb, which darksister does not use, so an X11 window is drawn by `SoftRenderer` and sent with `PutImage` (about 47 ms for a
+  full 1280x800 redraw), is opaque, and has no compositor blur. Not covered on X11: input methods and compose / dead keys, drag and drop,
+  selections larger than one X request (no INCR), and displays that are not 24 bit colour.
 - The C++23 module toolchain is young: use a recent GCC and CMake. Installed C++ module packages are fragile across compilers and
   flags, so darksister is consumed from source (FetchContent or `add_subdirectory`); there is no `install(EXPORT)` package.
 - Text shaping covers UI text; a text field's caret and selection follow code points, which is right for left-to-right text but not yet

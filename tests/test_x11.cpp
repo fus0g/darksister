@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Tests for darksister.x11 against a real X server (the one named by $DISPLAY). Windows are created but never mapped, so nothing appears on
 // screen. They are skipped when there is no X server to talk to.
+#include <poll.h>
 import std;
+import darksister.input;
 import darksister.x11;
+import darksister.x11window;
 #include "check.hpp"
 
 using namespace darksister::x11;
+using darksister::X11Window;
+using darksister::WindowCallbacks;
 
 void runX11Tests() {
     auto opened = Connection::open();
@@ -115,5 +120,82 @@ void runX11Tests() {
         const auto bad = Connection::open(":9999");
         CHECK(!bad);
         CHECK(!Connection::open("somehost:0") && !Connection::open("nonsense"));
+    }
+
+    // The window itself. This maps a real window for a moment, so it runs only when DARKSISTER_TEST_WINDOWS=1 (CI sets it).
+    if (const char* run = std::getenv("DARKSISTER_TEST_WINDOWS"); run && *run == '1') {
+        WindowCallbacks cb;
+        int resizes = 0;
+        cb.onResize = [&](int, int, float) { ++resizes; };
+        auto w = X11Window::open(cb, "darksister test \xE2\x82\xAC", 500, 340, "darksister-test", 1.0f);
+        CHECK(w.has_value());
+        if (w) {
+            X11Window& win = **w;
+            // the window manager and a compositing server need a moment before a new window shows what is drawn on it (X11 gives no
+            // notice); a program that draws earlier gets its frame back from the cached copy when the Expose arrives
+            for (int i = 0; i < 12; ++i) { pollfd pf{win.fd(), POLLIN, 0}; ::poll(&pf, 1, 50); win.dispatch(); }
+            CHECK(win.configured() && win.scale() == 1.0f && win.width() > 0 && win.height() > 0);
+            Connection& ob = c;   // look at the window from another connection
+            const auto title = ob.getProperty(win.windowId(), ob.internAtom("_NET_WM_NAME").value_or(0));
+            CHECK(title && std::string(title->data.begin(), title->data.end()) == "darksister test \xE2\x82\xAC");
+            const auto cls = ob.getProperty(win.windowId(), 67);   // WM_CLASS
+            CHECK(cls && std::string(cls->data.begin(), cls->data.end()).starts_with("darksister-test"));
+            // a frame goes to the screen as it was drawn: put one on the window and read the window's own pixels back
+            const int fw = win.width(), fh = win.height();
+            std::vector<std::uint8_t> rgba(static_cast<std::size_t>(fw) * static_cast<std::size_t>(fh) * 4);
+            for (int y = 0; y < fh; ++y)
+                for (int x = 0; x < fw; ++x) { std::uint8_t* p = &rgba[(static_cast<std::size_t>(y) * static_cast<std::size_t>(fw) + static_cast<std::size_t>(x)) * 4]; p[0] = static_cast<std::uint8_t>(x * 255 / fw); p[1] = static_cast<std::uint8_t>(y * 255 / fh); p[2] = 77; p[3] = 255; }
+            CHECK(win.presentPixels(rgba, fw, fh));
+            // (GetImage of a window needs it fully visible and unobscured; copying into a pixmap first has no such condition)
+            const Id pm = ob.newId(), pgc = ob.newId();
+            ob.createPixmap(pm, win.windowId(), 24, static_cast<std::uint16_t>(fw), static_cast<std::uint16_t>(fh));
+            ob.createGC(pgc, pm);
+            ob.copyArea(win.windowId(), pm, pgc, 0, 0, 0, 0, static_cast<std::uint16_t>(fw), static_cast<std::uint16_t>(fh));
+            const auto back = ob.getImage(pm, 0, 0, static_cast<std::uint16_t>(fw), static_cast<std::uint16_t>(fh));
+            ob.freeGC(pgc);
+            ob.freePixmap(pm);
+            bool same = back && back->size() == rgba.size();
+            for (std::size_t i = 0; same && i < rgba.size(); i += 4) same = (*back)[i] == rgba[i + 2] && (*back)[i + 1] == rgba[i + 1] && (*back)[i + 2] == rgba[i];   // BGRX on the server
+            if (!same) {
+                if (!back) std::println(std::cerr, "GetImage: {}", back.error());
+                std::size_t bad = 0, first = 0, n = 0;
+                for (std::size_t i = 0; back && i < std::min(back->size(), rgba.size()); i += 4)
+                    if ((*back)[i] != rgba[i + 2] || (*back)[i + 1] != rgba[i + 1] || (*back)[i + 2] != rgba[i]) { if (!n++) first = i; ++bad; }
+                std::println(std::cerr, "readback: {} of {} pixels differ ({}x{} window; first at pixel {}: got {},{},{} wanted {},{},{}); got {} bytes, wanted {}",
+                             bad, rgba.size() / 4, fw, fh, first / 4, back ? (*back)[first] : 0, back ? (*back)[first + 1] : 0, back ? (*back)[first + 2] : 0, rgba[first + 2], rgba[first + 1], rgba[first], back ? back->size() : 0, rgba.size());
+            }
+            CHECK(same);
+            // a program that draws at once, before the window is ready, still ends up with its picture: the cached frame answers the Expose
+            if (auto early = X11Window::open(cb, "darksister test early", 500, 340, "darksister-test", 1.0f)) {
+                X11Window& ew = **early;
+                const int ew_ = ew.width(), eh = ew.height();
+                std::vector<std::uint8_t> frame(static_cast<std::size_t>(ew_) * static_cast<std::size_t>(eh) * 4);
+                for (std::size_t i = 0; i < frame.size(); i += 4) { frame[i] = 200; frame[i + 1] = 100; frame[i + 2] = 50; frame[i + 3] = 255; }
+                CHECK(ew.presentPixels(frame, ew_, eh));
+                for (int i = 0; i < 20; ++i) { pollfd pf{ew.fd(), POLLIN, 0}; ::poll(&pf, 1, 50); ew.dispatch(); }
+                const Id pm = ob.newId(), pgc = ob.newId();
+                ob.createPixmap(pm, ew.windowId(), 24, 8, 8);
+                ob.createGC(pgc, pm);
+                ob.copyArea(ew.windowId(), pm, pgc, 3, 3, 0, 0, 8, 8);
+                const auto px = ob.getImage(pm, 0, 0, 8, 8);
+                CHECK(px && (*px)[0] == 50 && (*px)[1] == 100 && (*px)[2] == 200);   // BGRX: the colour of the frame, not black
+            }
+            // the clipboard between two windows: one owns the text, the other asks for it while the owner answers on its own thread
+            auto w2 = X11Window::open(cb, "darksister test 2", 120, 80, "darksister-test", 1.0f);
+            CHECK(w2.has_value());
+            if (w2) {
+                const std::string text = "clipboard \xE2\x82\xAC " + std::string(300000, 'x');   // 300 KB: needs BIG-REQUESTS, but no INCR
+                win.setClipboard(text);
+                std::atomic<bool> stop{false};
+                std::thread owner([&] {
+                    while (!stop) { pollfd pf{win.fd(), POLLIN, 0}; ::poll(&pf, 1, 20); win.dispatch(); }
+                });
+                const std::string got = (*w2)->clipboard();
+                stop = true;
+                owner.join();
+                CHECK(got == text);
+                CHECK(!got.empty());
+            }
+        }
     }
 }

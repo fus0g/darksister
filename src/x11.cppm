@@ -112,6 +112,9 @@ public:
     // The next event, waiting at most `timeoutMs` (0: only what has arrived; -1: forever). nullopt on timeout or when the connection is gone.
     std::optional<Event> nextEvent(int timeoutMs);
     bool pendingEvents();                  // reads what is available without blocking; true when an event is queued
+    const Event* peekEvent();              // the next event without taking it (after reading what has arrived); null when there is none
+    // Takes the first event for which `match` is true, waiting up to `timeoutMs` for it; events that do not match stay queued, in order.
+    std::optional<Event> waitEvent(const std::function<bool(const Event&)>& match, int timeoutMs);
     bool alive() const { return fd_ >= 0 && !dead_; }
     std::vector<Error> takeErrors() { return std::exchange(errors_, {}); }   // errors of requests that have no reply, as they arrive
     void flush();                          // writes what is buffered (requests are also written when the next one is sent)

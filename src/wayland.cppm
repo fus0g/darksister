@@ -21,29 +21,26 @@ export module darksister.wayland;
 import std;
 import darksister.input;
 import darksister.util;
+import darksister.x11window;
 
 export namespace darksister {
 
 // What identifies the program to the compositor: the Wayland app id (it matches the program's .desktop file, which is where
 // GNOME and others take the taskbar icon from) and the themed icon name (empty: the app id).
+// Which windowing system to use. Auto: Wayland when a compositor answers, X11 otherwise (the DISPLAY of an X server).
+enum class WindowBackend { Auto, Wayland, X11 };
+
 struct WindowConfig {
+    WindowBackend backend = WindowBackend::Auto;
     std::string appId = "darksister";
     std::string iconName;
     float forceScale = 0;   // > 0: use this scale instead of the compositor's (needs wp_viewporter); for testing 125% on a 100% screen
 };
 
-class Window {
+class Window : public WindowCallbacks {
 public:
-    // ---- callbacks (all coordinates are logical pixels; sizes exclude the buffer scale)
-    // `scale` is the factor from logical to physical pixels: 1, 1.25, 1.5, 2 ... A buffer for the window is round(size * scale) pixels.
-    std::function<void(int w, int h, float scale)> onResize;
-    std::function<void(const KeyEvent&)> onKey;
-    std::function<void(float x, float y)> onPointerMove;
-    std::function<void(Button, bool pressed, float x, float y)> onPointerButton;
-    // dyPx/dxPx: smooth (touchpad) distance; stepsY/stepsX: wheel notches. Positive = down/right.
-    std::function<void(float dxPx, float dyPx, int stepsX, int stepsY)> onScroll;
-    std::function<void(bool focused)> onFocus;
-    std::function<void()> onClose;
+    // The callbacks (onResize, onKey, onPointerMove, onPointerButton, onScroll, onFocus, onClose) are the members of WindowCallbacks;
+    // all coordinates are logical pixels.
 
     Window() = default;
     Window(const Window&) = delete;
@@ -55,16 +52,21 @@ public:
     // Dispatches events, waiting at most `timeoutMs` (-1 = forever). False once the window should close.
     bool pump(int timeoutMs);
 
-    void* display() const { return display_; }
-    void* surface() const { return surface_; }
+    // The Wayland handles (null on X11: there is no GPU path there, see supportsAlpha() and Renderer::setSoftwarePresenter).
+    void* display() const { return x11_ ? nullptr : display_; }
+    void* surface() const { return x11_ ? nullptr : surface_; }
+    bool usingX11() const { return x11_ != nullptr; }
+    // Can the window be translucent (Wayland can; an X11 window has an opaque 24 bit visual)? Tell the CPU renderer through
+    // Renderer::setSoftwarePresenter, or its colours come out premultiplied by an alpha the window does not have.
+    bool supportsAlpha() const { return !x11_; }
     // Asks the compositor to blur whatever is behind the whole window (the app paints translucent chrome
     // and opaque islands on top). No-op when ext-background-effect is unavailable.
-    bool blurAvailable() const { return bgfx_mgr_ != nullptr; }
+    bool blurAvailable() const { return !x11_ && bgfx_mgr_ != nullptr; }
     void updateBlur();
-    int width() const { return width_; }
-    int height() const { return height_; }
-    float scale() const { return scale_; }
-    bool configured() const { return configured_; }
+    int width() const { return x11_ ? x11_->width() : width_; }
+    int height() const { return x11_ ? x11_->height() : height_; }
+    float scale() const { return x11_ ? x11_->scale() : scale_; }
+    bool configured() const { return x11_ ? x11_->configured() : configured_; }
     // Frame pacing: ask the compositor for a callback with the next commit. While one is outstanding the
     // window may be hidden/occluded, so the app should not render (see frameWait()).
     void requestFrame();
@@ -72,12 +74,12 @@ public:
     bool framePending() const { return frameCb_ != nullptr; }
     // Milliseconds since the outstanding frame callback was requested (0 if none).
     long long frameWaitMs() const;
-    bool serverDecorations() const { return serverDeco_; }
-    bool maximized() const { return maximized_; }
-    bool fullscreen() const { return fullscreen_; }
-    bool focused() const { return focused_; }
-    bool shiftDown() const { return modActive(XKB_MOD_NAME_SHIFT); }
-    bool ctrlDown() const { return modActive(XKB_MOD_NAME_CTRL); }
+    bool serverDecorations() const { return x11_ ? true : serverDeco_; }   // an X11 window manager decorates the window
+    bool maximized() const { return x11_ ? x11_->maximized() : maximized_; }
+    bool fullscreen() const { return x11_ ? x11_->fullscreen() : fullscreen_; }
+    bool focused() const { return x11_ ? x11_->focused() : focused_; }
+    bool shiftDown() const { return x11_ ? x11_->shiftDown() : modActive(XKB_MOD_NAME_SHIFT); }
+    bool ctrlDown() const { return x11_ ? x11_->ctrlDown() : modActive(XKB_MOD_NAME_CTRL); }
 
     // Calls `cb` from pump() whenever `fd` is readable (or hung up). Replaces an existing watch on `fd`.
     void watch(int fd, std::function<void()> cb) {
@@ -87,6 +89,7 @@ public:
     void unwatch(int fd) { std::erase_if(watches_, [fd](const Watch& w) { return w.fd == fd; }); }
 
     void setTitle(std::string_view t) {
+        if (x11_) { x11_->setTitle(t); return; }
         std::string s(t);
         if (toplevel_) xdg_toplevel_set_title(toplevel_, s.c_str());
     }
@@ -98,22 +101,26 @@ public:
     // renderer produces them), copied into a shared-memory buffer and committed. Two buffers alternate; false when both are still
     // held by the compositor (try again with the next frame) or there is no wl_shm.
     bool presentPixels(std::span<const std::uint8_t> rgba, int width, int height);
-    void startMove() { if (toplevel_ && seat_) xdg_toplevel_move(toplevel_, seat_, inputSerial_); }
+    void startMove() { if (x11_) { x11_->startMove(); return; } if (toplevel_ && seat_) xdg_toplevel_move(toplevel_, seat_, inputSerial_); }
     void startResize(Edge e) {
+        if (x11_) { x11_->startResize(e); return; }
         if (toplevel_ && seat_ && e != Edge::None) xdg_toplevel_resize(toplevel_, seat_, inputSerial_, static_cast<std::uint32_t>(e));
     }
-    void setMaximized() { if (toplevel_) xdg_toplevel_set_maximized(toplevel_); }
+    void setMaximized() { if (x11_) { x11_->setMaximized(); return; } if (toplevel_) xdg_toplevel_set_maximized(toplevel_); }
     void toggleMaximize() {
+        if (x11_) { x11_->toggleMaximize(); return; }
         if (!toplevel_) return;
         if (maximized_) xdg_toplevel_unset_maximized(toplevel_); else xdg_toplevel_set_maximized(toplevel_);
     }
     void toggleFullscreen() {
+        if (x11_) { x11_->toggleFullscreen(); return; }
         if (!toplevel_) return;
         if (fullscreen_) xdg_toplevel_unset_fullscreen(toplevel_); else xdg_toplevel_set_fullscreen(toplevel_, nullptr);
     }
-    void minimize() { if (toplevel_) xdg_toplevel_set_minimized(toplevel_); }
+    void minimize() { if (x11_) { x11_->minimize(); return; } if (toplevel_) xdg_toplevel_set_minimized(toplevel_); }
 
     void setCursor(Cursor c) {
+        if (x11_) { x11_->setCursor(c); return; }
         if (c == cursor_) return;
         cursor_ = c;
         applyCursor();
@@ -236,6 +243,8 @@ private:
     wl_callback* frameCb_ = nullptr;
     std::chrono::steady_clock::time_point frameAsked_{};
     std::string iconName_;
+    std::unique_ptr<X11Window> x11_;   // the X11 backend, when that is the windowing system in use
+    std::expected<void, std::string> createX11(std::string_view title, int width, int height, const WindowConfig& config);
     struct ShmBuffer { wl_buffer* buffer = nullptr; bool busy = false; };
     std::array<ShmBuffer, 2> shmBuffers_{};
     void* shmMap_ = nullptr;

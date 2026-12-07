@@ -25,6 +25,19 @@ enum class Cursor : std::uint8_t {
     Default, Text, Hand, ResizeN, ResizeS, ResizeW, ResizeE, ResizeNW, ResizeNE, ResizeSW, ResizeSE,
 };
 
+// What a window reports to the program. Every window backend (Wayland, X11) fills these in; all coordinates are logical pixels.
+struct WindowCallbacks {
+    // `scale` is the factor from logical to physical pixels: 1, 1.25, 1.5, 2 ... A buffer for the window is round(size * scale) pixels.
+    std::function<void(int w, int h, float scale)> onResize;
+    std::function<void(const KeyEvent&)> onKey;
+    std::function<void(float x, float y)> onPointerMove;
+    std::function<void(Button, bool pressed, float x, float y)> onPointerButton;
+    // dyPx/dxPx: smooth (touchpad) distance; stepsY/stepsX: wheel notches. Positive = down/right.
+    std::function<void(float dxPx, float dyPx, int stepsX, int stepsY)> onScroll;
+    std::function<void(bool focused)> onFocus;
+    std::function<void()> onClose;
+};
+
 // Values match xdg_toplevel.resize_edge.
 enum class Edge : std::uint8_t {
     None = 0, Top = 1, Bottom = 2, Left = 4, TopLeft = 5, BottomLeft = 6, Right = 8, TopRight = 9, BottomRight = 10,

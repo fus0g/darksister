@@ -125,6 +125,7 @@ target_sources(darksister
     src/util.cppm
     src/vulkan.cppm
     src/x11.cppm
+    src/x11window.cppm
     src/wayland.cppm
   PRIVATE
     src/bidi.cpp
@@ -140,6 +141,7 @@ target_sources(darksister
     src/util.cpp
     src/vulkan.cpp
     src/x11.cpp
+    src/x11window.cpp
     src/wayland.cpp)
 target_compile_features(darksister PUBLIC cxx_std_23)
 target_link_libraries(darksister PRIVATE darksister_warnings darksister_harfbuzz)
