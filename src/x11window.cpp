@@ -12,7 +12,8 @@ namespace darksister {
 
 struct X11Window::Atoms {
     x11::Id protocols = 0, deleteWindow = 0, netWmName = 0, utf8 = 0, netWmState = 0, maxVert = 0, maxHorz = 0, fullscreen = 0, netWmIcon = 0,
-            moveResize = 0, changeState = 0, clipboard = 0, targets = 0, text = 0, selProp = 0, netWmPing = 0, wmClass = 0, atom = 0, cardinal = 0, string = 0;
+            moveResize = 0, changeState = 0, incr = 0, xdndAware = 0, xdndEnter = 0, xdndPosition = 0, xdndStatus = 0, xdndLeave = 0, xdndDrop = 0, xdndFinished = 0,
+            xdndSelection = 0, xdndTypeList = 0, xdndActionCopy = 0, uriList = 0, dndProp = 0, clipboard = 0, targets = 0, text = 0, selProp = 0, netWmPing = 0, wmClass = 0, atom = 0, cardinal = 0, string = 0;
 };
 
 namespace {
@@ -80,6 +81,10 @@ std::expected<std::unique_ptr<X11Window>, std::string> X11Window::open(WindowCal
     a.netWmState = atom("_NET_WM_STATE"); a.maxVert = atom("_NET_WM_STATE_MAXIMIZED_VERT"); a.maxHorz = atom("_NET_WM_STATE_MAXIMIZED_HORZ");
     a.fullscreen = atom("_NET_WM_STATE_FULLSCREEN"); a.netWmIcon = atom("_NET_WM_ICON"); a.moveResize = atom("_NET_WM_MOVERESIZE");
     a.changeState = atom("WM_CHANGE_STATE"); a.clipboard = atom("CLIPBOARD"); a.targets = atom("TARGETS"); a.text = atom("TEXT");
+    a.incr = atom("INCR"); a.xdndAware = atom("XdndAware"); a.xdndEnter = atom("XdndEnter"); a.xdndPosition = atom("XdndPosition");
+    a.xdndStatus = atom("XdndStatus"); a.xdndLeave = atom("XdndLeave"); a.xdndDrop = atom("XdndDrop"); a.xdndFinished = atom("XdndFinished");
+    a.xdndSelection = atom("XdndSelection"); a.xdndTypeList = atom("XdndTypeList"); a.xdndActionCopy = atom("XdndActionCopy");
+    a.uriList = atom("text/uri-list"); a.dndProp = atom("DARKSISTER_DND");
     a.selProp = atom("DARKSISTER_SELECTION"); a.netWmPing = atom("_NET_WM_PING"); a.wmClass = 67; a.atom = kAtomType; a.cardinal = kCardinal; a.string = kString;
 
     w->scale_ = forceScale > 0 ? forceScale : xftScale(conn);
@@ -124,6 +129,8 @@ std::expected<std::unique_ptr<X11Window>, std::string> X11Window::open(WindowCal
         hints[5] = static_cast<std::uint32_t>(physical(480, w->scale_)); hints[6] = static_cast<std::uint32_t>(physical(320, w->scale_));
         conn.changeProperty(w->win_, kWmNormalHints, kWmSizeHints, 32, bytesOf(hints));
         w->setTitle(title);
+        const std::uint32_t dndVersion = 5;   // we take file drops (XDND version 5)
+        conn.changeProperty(w->win_, a.xdndAware, a.atom, 32, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&dndVersion), 4));
     }
     conn.mapWindow(w->win_);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
@@ -199,6 +206,18 @@ void X11Window::handleKey(const x11::Event& e, bool pressed) {
     ev.ctrl = (state & 4) != 0; ev.shift = (state & 1) != 0; ev.alt = (state & 8) != 0; ev.super = (state & 0x40) != 0;
     ev.repeat = repeatNext_;
     repeatNext_ = false;
+    if (!ev.ctrl && !ev.alt && !ev.super) {   // dead keys and Compose sequences
+        std::string composed;
+        const auto r = compose_.feed(sym, composed);
+        if (r == Compose::Result::Swallow) return;
+        if (r == Compose::Result::Text) {
+            ev.key = Key::Char;
+            ev.ch = firstCodePoint(composed);
+            ev.text = composed;
+            cb_.onKey(ev);
+            return;
+        }
+    }
     switch (sym) {
         case XKB_KEY_Left: case XKB_KEY_KP_Left: ev.key = Key::Left; break;
         case XKB_KEY_Right: case XKB_KEY_KP_Right: ev.key = Key::Right; break;
@@ -284,9 +303,28 @@ void X11Window::handle(const x11::Event& e) {
             configured_ = true;
             break;
         }
-        case PropertyNotify: if (e.u32(8) == atoms_->netWmState) readWmState(); break;
+        case PropertyNotify: {
+            const x11::Id window = e.u32(4), atom = e.u32(8);
+            if (window == win_ && atom == atoms_->netWmState) { readWmState(); break; }
+            if (e.u8(16) != 1) break;   // PropertyDelete: the requestor has read the last piece of an INCR transfer
+            const auto it = std::ranges::find_if(transfers_, [&](const Transfer& t) { return t.requestor == window && t.property == atom; });
+            if (it == transfers_.end()) break;
+            const std::size_t chunk = incrChunk();
+            const std::size_t n = std::min(chunk, clipboardText_.size() - std::min(it->offset, clipboardText_.size()));
+            conn_.changeProperty(window, atom, it->type, 8, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(clipboardText_.data()) + it->offset, n));
+            it->offset += n;
+            if (n == 0) transfers_.erase(it);   // the empty piece ends the transfer
+            break;
+        }
         case ClientMessage: {
-            if (e.u32(8) == atoms_->protocols) {
+            const x11::Id mt = e.u32(8);
+            if (mt == atoms_->xdndEnter) dndEnter(e);
+            else if (mt == atoms_->xdndPosition) {
+                const x11::Id src = e.u32(12);
+                conn_.sendClientMessage(src, 0, win_, atoms_->xdndStatus, {win_, dndUris_ ? 1u : 0u, 0, 0, dndUris_ ? atoms_->xdndActionCopy : 0u});
+            } else if (mt == atoms_->xdndLeave) dndSource_ = 0;
+            else if (mt == atoms_->xdndDrop) dndDrop(e);
+            else if (e.u32(8) == atoms_->protocols) {
                 if (e.u32(12) == atoms_->deleteWindow) { if (cb_.onClose) cb_.onClose(); else closed_ = true; }
                 else if (e.u32(12) == atoms_->netWmPing) {   // the window manager asks whether we are alive: send the message back to the root
                     x11::Event reply = e;
@@ -309,9 +347,15 @@ void X11Window::handle(const x11::Event& e) {
                 const std::uint32_t list[] = {atoms_->targets, atoms_->utf8, kString};
                 conn_.changeProperty(requestor, property, atoms_->atom, 32, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(list), sizeof list));
             } else if (ok && (target == atoms_->utf8 || target == kString || target == atoms_->text)) {
-                if (clipboardText_.size() + 64 > conn_.maxRequestBytes()) ok = false;   // no INCR transfers: a selection must fit one request
-                else conn_.changeProperty(requestor, property, target == kString ? kString : atoms_->utf8, 8,
-                                          std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(clipboardText_.data()), clipboardText_.size()));
+                const x11::Id type = target == kString ? kString : atoms_->utf8;
+                if (clipboardText_.size() > incrChunk()) {   // too large for one property: announce INCR and send it in pieces
+                    const std::uint32_t total = static_cast<std::uint32_t>(std::min<std::size_t>(clipboardText_.size(), 0xFFFFFFFFu));
+                    conn_.changeProperty(requestor, property, atoms_->incr, 32, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&total), 4));
+                    conn_.changeWindowAttributes(requestor, x11::mask::PropertyChange);
+                    std::erase_if(transfers_, [&](const Transfer& t) { return t.requestor == requestor && t.property == property; });
+                    transfers_.push_back({requestor, property, type, 0});
+                } else conn_.changeProperty(requestor, property, type, 8,
+                                            std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(clipboardText_.data()), clipboardText_.size()));
             } else ok = false;
             std::array<std::uint8_t, 32> n{};
             n[0] = x11::ev::SelectionNotify;
@@ -323,6 +367,69 @@ void X11Window::handle(const x11::Event& e) {
         }
         default: break;
     }
+}
+
+std::size_t X11Window::incrChunk() const { return std::min<std::size_t>(conn_.maxRequestBytes() > 4096 ? conn_.maxRequestBytes() - 4096 : 1024, 256u << 10); }
+
+void X11Window::dndEnter(const x11::Event& e) {
+    dndSource_ = e.u32(12);
+    const std::uint32_t flags = e.u32(16);
+    dndVersion_ = static_cast<int>(flags >> 24);
+    dndUris_ = false;
+    if (dndVersion_ > 5) { dndSource_ = 0; return; }
+    if (flags & 1) {   // more than three types: they are in the source's XdndTypeList property
+        if (const auto p = conn_.getProperty(dndSource_, atoms_->xdndTypeList, kAtomType); p && p->format == 32)
+            for (std::size_t i = 0; i + 4 <= p->data.size(); i += 4) { std::uint32_t a; std::memcpy(&a, &p->data[i], 4); if (a == atoms_->uriList) dndUris_ = true; }
+    } else {
+        for (int i = 0; i < 3; ++i) if (e.u32(20 + static_cast<std::size_t>(i) * 4) == atoms_->uriList) dndUris_ = true;
+    }
+}
+
+namespace {
+// "file:///home/a%20b/x.txt" -> "/home/a b/x.txt"; anything but a local file URI gives an empty string
+std::string pathFromUri(std::string_view uri) {
+    if (!uri.starts_with("file://")) return {};
+    uri.remove_prefix(7);
+    const auto slash = uri.find('/');
+    if (slash == std::string_view::npos) return {};
+    if (slash != 0 && uri.substr(0, slash) != "localhost") return {};   // another machine's file
+    uri.remove_prefix(slash);
+    std::string out;
+    for (std::size_t i = 0; i < uri.size(); ++i) {
+        if (uri[i] == '%' && i + 2 < uri.size() + 0 && std::isxdigit(static_cast<unsigned char>(uri[i + 1])) && std::isxdigit(static_cast<unsigned char>(uri[i + 2]))) {
+            out.push_back(static_cast<char>(std::stoi(std::string(uri.substr(i + 1, 2)), nullptr, 16)));
+            i += 2;
+        } else out.push_back(uri[i]);
+    }
+    return out;
+}
+}  // namespace
+
+void X11Window::dndDrop(const x11::Event& e) {
+    const x11::Id src = e.u32(12);
+    const std::uint32_t time = dndVersion_ >= 1 ? e.u32(20) : 0;
+    std::vector<std::string> paths;
+    if (dndUris_ && src == dndSource_) {
+        conn_.convertSelection(win_, atoms_->xdndSelection, atoms_->uriList, atoms_->dndProp, time);
+        const auto n = conn_.waitEvent([&](const x11::Event& ev) { return ev.type() == x11::ev::SelectionNotify && ev.u32(8) == win_ && ev.u32(12) == atoms_->xdndSelection; }, 2000);
+        if (n && n->u32(20) != 0)
+            if (const auto p = conn_.getProperty(win_, atoms_->dndProp, 0, 0, 0x1FFFFFFF, true); p && p->format == 8) {
+                std::string text(p->data.begin(), p->data.end());
+                std::size_t at = 0;
+                while (at < text.size()) {
+                    std::size_t end = text.find('\n', at);
+                    if (end == std::string::npos) end = text.size();
+                    std::string line = text.substr(at, end - at);
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    at = end + 1;
+                    if (line.empty() || line[0] == '#') continue;
+                    if (std::string path = pathFromUri(line); !path.empty()) paths.push_back(std::move(path));
+                }
+            }
+    }
+    if (dndVersion_ >= 2) conn_.sendClientMessage(src, 0, win_, atoms_->xdndFinished, {win_, paths.empty() ? 0u : 1u, paths.empty() ? 0u : atoms_->xdndActionCopy, 0, 0});
+    dndSource_ = 0;
+    if (!paths.empty() && cb_.onDropFiles) cb_.onDropFiles(paths);
 }
 
 void X11Window::readWmState() {
@@ -438,7 +545,25 @@ std::string X11Window::clipboard() {
     const auto reply = conn_.waitEvent([&](const x11::Event& e) { return e.type() == x11::ev::SelectionNotify && e.u32(8) == win_ && e.u32(12) == atoms_->clipboard; }, 2000);
     if (!reply || reply->u32(20) == 0) return {};
     const auto p = conn_.getProperty(win_, atoms_->selProp, 0, 0, 0x1FFFFFFF, true);
-    if (!p || p->format != 8) return {};   // an INCR transfer (a very large selection) is not supported
+    if (!p) return {};
+    if (p->type == atoms_->incr) {   // a large selection arrives in pieces: each new value of the property is the next one, an empty one is the end
+        // the announcing value (written before we deleted it) has its own notification still queued: it is not the first piece
+        auto newValue = [&](const x11::Event& e) { return e.type() == x11::ev::PropertyNotify && e.u32(4) == win_ && e.u32(8) == atoms_->selProp && e.u8(16) == 0; };
+        while (conn_.waitEvent(newValue, 0)) {}
+        std::string out;
+        constexpr std::size_t kMax = 256u << 20;   // enough for any text; more is cut off rather than exhausting memory
+        for (;;) {
+            const auto n = conn_.waitEvent(newValue, 2000);
+            if (!n) return {};   // the owner stopped answering
+            const auto c = conn_.getProperty(win_, atoms_->selProp, 0, 0, 0x1FFFFFFF, true);
+            if (!c || c->format != 8) return {};
+            if (c->data.empty()) break;
+            out.append(c->data.begin(), c->data.end());
+            if (out.size() > kMax) break;
+        }
+        return out;
+    }
+    if (p->format != 8) return {};
     return std::string(p->data.begin(), p->data.end());
 }
 

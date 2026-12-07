@@ -632,6 +632,18 @@ void Window::handleKey(std::uint32_t code, bool pressed) {
     ev.shift = active(XKB_MOD_NAME_SHIFT);
     ev.alt = active(XKB_MOD_NAME_ALT);
     ev.super = active(XKB_MOD_NAME_LOGO);
+    if (!ev.ctrl && !ev.alt && !ev.super) {   // dead keys and Compose sequences
+        std::string composed;
+        const auto r = compose_.feed(sym, composed);
+        if (r == Compose::Result::Swallow) return;
+        if (r == Compose::Result::Text) {
+            ev.key = Key::Char;
+            ev.ch = firstCodePoint(composed);
+            ev.text = composed;
+            if (onKey) onKey(ev);
+            return;
+        }
+    }
 
     switch (sym) {
         case XKB_KEY_Left: case XKB_KEY_KP_Left: ev.key = Key::Left; break;

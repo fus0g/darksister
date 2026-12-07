@@ -5,6 +5,7 @@
 export module darksister.x11window;
 import std;
 import darksister.input;
+import darksister.compose;
 import darksister.x11;
 
 export namespace darksister {
@@ -55,6 +56,7 @@ private:
     void handle(const x11::Event& e);
     void handleKey(const x11::Event& e, bool pressed);
     void readWmState();
+    std::size_t incrChunk() const;   // the size of one piece of an INCR transfer
     void sendToRoot(x11::Id type, std::array<std::uint32_t, 5> data);
     void repaint(int x, int y, int w, int h);
     std::uint32_t keysymFor(int keycode, int state, bool* lockApplied = nullptr) const;
@@ -67,6 +69,17 @@ private:
     int width_ = 0, height_ = 0, physW_ = 0, physH_ = 0;   // logical and physical size
     float scale_ = 1;
     bool configured_ = false, closed_ = false, maximized_ = false, fullscreen_ = false, focused_ = false, bgra_ = true;
+    Compose compose_{environmentLocale()};
+    struct Transfer {   // a clipboard answer too large for one property: sent in pieces (ICCCM INCR) as the requestor reads them
+        x11::Id requestor = 0, property = 0, type = 0;
+        std::size_t offset = 0;
+    };
+    std::vector<Transfer> transfers_;
+    x11::Id dndSource_ = 0;       // XDND: the window a drag comes from
+    bool dndUris_ = false;        // ... and it offers text/uri-list
+    int dndVersion_ = 0;
+    void dndEnter(const x11::Event& e);
+    void dndDrop(const x11::Event& e);
     std::uint8_t depth_ = 24;
     bool argb_ = false;   // the window has a 32 bit visual with alpha (a compositing manager is running)
     int modifiers_ = 0;

@@ -36,6 +36,8 @@ struct WindowCallbacks {
     std::function<void(float dxPx, float dyPx, int stepsX, int stepsY)> onScroll;
     std::function<void(bool focused)> onFocus;
     std::function<void()> onClose;
+    // Files dropped on the window (absolute paths; X11 XDND with text/uri-list). Not delivered on Wayland yet.
+    std::function<void(const std::vector<std::string>&)> onDropFiles;
 };
 
 // Values match xdg_toplevel.resize_edge.

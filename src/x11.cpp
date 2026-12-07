@@ -408,11 +408,11 @@ void Connection::createWindow(Id window, const WindowParams& p) {
     put16(b, 0); put16(b, 1);   // border width 0, class InputOutput
     put32(b, p.visual);
     std::uint32_t valueMask = 0;
-    Bytes values;
+    Bytes values;   // (the values must follow the order of the mask's bits)
     if (p.backPixel) { valueMask |= 1u << 1; put32(values, p.backPixel); }
+    if (p.borderPixel) { valueMask |= 1u << 3; put32(values, 0); }
     if (p.overrideRedirect) { valueMask |= 1u << 9; put32(values, 1); }
     if (p.eventMask) { valueMask |= 1u << 11; put32(values, p.eventMask); }
-    if (p.borderPixel) { valueMask |= 1u << 3; put32(values, 0); }
     if (p.colormap) { valueMask |= 1u << 13; put32(values, p.colormap); }
     put32(b, valueMask);
     b.insert(b.end(), values.begin(), values.end());

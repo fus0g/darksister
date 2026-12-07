@@ -142,7 +142,7 @@ ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h) { r
                          win.supportsAlpha());   // false on X11: the frame is drawn opaque
 ```
 
-(`win.display()` and `win.surface()` are null on X11, and `Renderer::init` then goes straight to the CPU renderer.) The scale on X11 comes from
+On X11 initialise the renderer with `ren.initX11(win.x11WindowId())` instead of `ren.init(win.display(), win.surface())` (`win.usingX11()` tells which; `display()` and `surface()` are null there). Both use the GPU; the CPU renderer is the fallback in either case. The scale on X11 comes from
 `Xft.dpi` (120 dpi is 125%, 144 dpi is 150%) unless `WindowConfig::forceScale` is set.
 
 ## Vector paths
@@ -168,10 +168,11 @@ and in any folder you list in `FontSources::iconDirs`. Programs that are install
 
 ## Limits to know about
 
-- Linux only. Wayland is the main target (GPU rendering, translucency, blur). **X11 works too**, with CPU rendering only: a Vulkan surface
-  on X11 needs libxcb, which darksister does not use, so an X11 window is drawn by `SoftRenderer` and sent with `PutImage` (about 47 ms for a
-  full 1280x800 redraw), is opaque, and has no compositor blur. Not covered on X11: input methods and compose / dead keys, drag and drop,
-  selections larger than one X request (no INCR), and displays that are not 24 bit colour.
+- Linux only. Wayland is the main target; **X11 works too**, on the GPU: the Vulkan driver needs an xcb connection for the window, which darksister
+  opens with libxcb loaded at run time (nothing links against it; without libxcb or the driver's X11 support the CPU renderer takes over).
+  Under a compositing manager an X11 window gets a 32 bit ARGB visual, so translucent chrome works (and blur on KWin, through its X11 property).
+  X11 also has compose / dead keys, large clipboard text (INCR) and file drops (XDND). Not covered on X11: input methods (XIM / IBus / Fcitx),
+  drag and drop *sources* and non-file drops, and screens that are not 24 / 30 / 32 bit TrueColor. File drops are not delivered on Wayland yet.
 - The C++23 module toolchain is young: use a recent GCC and CMake. Installed C++ module packages are fragile across compilers and
   flags, so darksister is consumed from source (FetchContent or `add_subdirectory`); there is no `install(EXPORT)` package.
 - Text shaping covers UI text; a text field's caret and selection follow code points, which is right for left-to-right text but not yet

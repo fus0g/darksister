@@ -147,8 +147,9 @@ void runX11Tests() {
                 for (int x = 0; x < fw; ++x) { std::uint8_t* p = &rgba[(static_cast<std::size_t>(y) * static_cast<std::size_t>(fw) + static_cast<std::size_t>(x)) * 4]; p[0] = static_cast<std::uint8_t>(x * 255 / fw); p[1] = static_cast<std::uint8_t>(y * 255 / fh); p[2] = 77; p[3] = 255; }
             CHECK(win.presentPixels(rgba, fw, fh));
             // (GetImage of a window needs it fully visible and unobscured; copying into a pixmap first has no such condition)
+            const std::uint8_t wdepth = ob.getGeometry(win.windowId()).value().depth;   // 32 when a compositing manager gave the window an alpha channel
             const Id pm = ob.newId(), pgc = ob.newId();
-            ob.createPixmap(pm, win.windowId(), 24, static_cast<std::uint16_t>(fw), static_cast<std::uint16_t>(fh));
+            ob.createPixmap(pm, win.windowId(), wdepth, static_cast<std::uint16_t>(fw), static_cast<std::uint16_t>(fh));
             ob.createGC(pgc, pm);
             ob.copyArea(win.windowId(), pm, pgc, 0, 0, 0, 0, static_cast<std::uint16_t>(fw), static_cast<std::uint16_t>(fh));
             const auto back = ob.getImage(pm, 0, 0, static_cast<std::uint16_t>(fw), static_cast<std::uint16_t>(fh));
@@ -173,8 +174,9 @@ void runX11Tests() {
                 for (std::size_t i = 0; i < frame.size(); i += 4) { frame[i] = 200; frame[i + 1] = 100; frame[i + 2] = 50; frame[i + 3] = 255; }
                 CHECK(ew.presentPixels(frame, ew_, eh));
                 for (int i = 0; i < 20; ++i) { pollfd pf{ew.fd(), POLLIN, 0}; ::poll(&pf, 1, 50); ew.dispatch(); }
+                const std::uint8_t edepth = ob.getGeometry(ew.windowId()).value().depth;
                 const Id pm = ob.newId(), pgc = ob.newId();
-                ob.createPixmap(pm, ew.windowId(), 24, 8, 8);
+                ob.createPixmap(pm, ew.windowId(), edepth, 8, 8);
                 ob.createGC(pgc, pm);
                 ob.copyArea(ew.windowId(), pm, pgc, 3, 3, 0, 0, 8, 8);
                 const auto px = ob.getImage(pm, 0, 0, 8, 8);
@@ -184,17 +186,66 @@ void runX11Tests() {
             auto w2 = X11Window::open(cb, "darksister test 2", 120, 80, "darksister-test", 1.0f);
             CHECK(w2.has_value());
             if (w2) {
-                const std::string text = "clipboard \xE2\x82\xAC " + std::string(300000, 'x');   // 300 KB: needs BIG-REQUESTS, but no INCR
-                win.setClipboard(text);
-                std::atomic<bool> stop{false};
-                std::thread owner([&] {
-                    while (!stop) { pollfd pf{win.fd(), POLLIN, 0}; ::poll(&pf, 1, 20); win.dispatch(); }
-                });
-                const std::string got = (*w2)->clipboard();
-                stop = true;
-                owner.join();
-                CHECK(got == text);
-                CHECK(!got.empty());
+                // text of every size: one property, a few INCR pieces, and many (3 MB is a dozen pieces)
+                for (const std::size_t size : {std::size_t{1000}, std::size_t{300000}, std::size_t{3000000}}) {
+                    const std::string text = "clipboard \xE2\x82\xAC " + std::string(size, 'x');
+                    win.setClipboard(text);
+                    std::atomic<bool> stop{false};
+                    std::thread owner([&] {
+                        while (!stop) { pollfd pf{win.fd(), POLLIN, 0}; ::poll(&pf, 1, 20); win.dispatch(); }
+                    });
+                    const std::string got = (*w2)->clipboard();
+                    stop = true;
+                    owner.join();
+                    CHECK(got == text);
+                    CHECK(!got.empty());
+                }
+                // a file drop (XDND): this connection plays the drag source and answers the window's request for the file list
+                {
+                    std::vector<std::string> dropped;
+                    cb.onDropFiles = [&](const std::vector<std::string>& paths) { dropped = paths; };
+                    const Id srcWin = ob.newId();
+                    WindowParams sp; sp.width = 10; sp.height = 10; sp.eventMask = 0;
+                    ob.createWindow(srcWin, sp);
+                    auto atom = [&](const char* n) { return ob.internAtom(n).value_or(0); };
+                    const Id xdndSel = atom("XdndSelection"), uriList = atom("text/uri-list"), enter = atom("XdndEnter"), position = atom("XdndPosition"),
+                             drop = atom("XdndDrop"), status = atom("XdndStatus"), finished = atom("XdndFinished"), copy = atom("XdndActionCopy");
+                    ob.setSelectionOwner(xdndSel, srcWin, 0);
+                    const Id target = win.windowId();
+                    // the window advertises XdndAware 5
+                    const auto aware = ob.getProperty(target, atom("XdndAware"));
+                    CHECK(aware && aware->data.size() == 4 && aware->data[0] == 5);
+                    ob.sendClientMessage(target, 0, srcWin, enter, {srcWin, 5u << 24, uriList, 0, 0});
+                    ob.sendClientMessage(target, 0, srcWin, position, {srcWin, 0, (10u << 16) | 10u, 0, copy});
+                    ob.sendClientMessage(target, 0, srcWin, drop, {srcWin, 0, 0, 0, 0});
+                    bool gotStatus = false, gotFinished = false, answered = false;
+                    std::atomic<bool> stop{false};
+                    std::thread dispatcher([&] { while (!stop) { pollfd pf{win.fd(), POLLIN, 0}; ::poll(&pf, 1, 20); win.dispatch(); } });
+                    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                    while (!gotFinished && std::chrono::steady_clock::now() < until) {
+                        const auto ev = ob.nextEvent(100);
+                        if (!ev) continue;
+                        if (ev->type() == ev::SelectionRequest) {   // the window asks for the file list (the compositor's own bridge may ask too: answer everybody)
+                            const Id requestor = ev->u32(12), property = ev->u32(24);
+                            const std::string list = "# a comment\r\nfile:///tmp/a%20b.txt\r\nfile://localhost/tmp/c.txt\r\nfile://otherhost/tmp/no.txt\r\nhttp://x/y\r\n";
+                            ob.changeProperty(requestor, property, uriList, 8, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(list.data()), list.size()));
+                            std::array<std::uint8_t, 32> n{};
+                            n[0] = ev::SelectionNotify;
+                            std::memcpy(&n[8], &requestor, 4); std::memcpy(&n[12], &xdndSel, 4); std::memcpy(&n[16], &uriList, 4); std::memcpy(&n[20], &property, 4);
+                            ob.sendEvent(requestor, false, 0, n);
+                            if (requestor == target) answered = true;
+                        } else if (ev->type() == ev::ClientMessage) {
+                            if (ev->u32(8) == status) gotStatus = ev->u32(16) & 1;
+                            if (ev->u32(8) == finished) gotFinished = (ev->u32(16) & 1) != 0;
+                        }
+                    }
+                    stop = true;
+                    dispatcher.join();
+                    CHECK(gotStatus);
+                    CHECK(answered && gotFinished);
+                    CHECK(dropped.size() == 2 && dropped[0] == "/tmp/a b.txt" && dropped[1] == "/tmp/c.txt");   // other hosts and other schemes are skipped
+                    ob.destroyWindow(srcWin);
+                }
             }
         }
     }

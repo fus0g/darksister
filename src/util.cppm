@@ -17,6 +17,8 @@ char32_t decodeUtf8(std::string_view s, std::size_t& i);
 void appendUtf8(std::string& out, char32_t c);
 
 // Byte index of the code point that follows the one starting at i.
+inline char32_t firstCodePoint(std::string_view s) { std::size_t i = 0; return s.empty() ? U'\0' : decodeUtf8(s, i); }
+
 inline std::size_t utf8Next(std::string_view s, std::size_t i) {
     if (i >= s.size()) return s.size();
     decodeUtf8(s, i);

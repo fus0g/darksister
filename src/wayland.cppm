@@ -20,6 +20,7 @@ module;
 export module darksister.wayland;
 import std;
 import darksister.input;
+import darksister.compose;
 import darksister.util;
 import darksister.x11window;
 
@@ -246,6 +247,7 @@ private:
     wl_callback* frameCb_ = nullptr;
     std::chrono::steady_clock::time_point frameAsked_{};
     std::string iconName_;
+    Compose compose_{environmentLocale()};
     std::unique_ptr<X11Window> x11_;   // the X11 backend, when that is the windowing system in use
     std::expected<void, std::string> createX11(std::string_view title, int width, int height, const WindowConfig& config);
     struct ShmBuffer { wl_buffer* buffer = nullptr; bool busy = false; };

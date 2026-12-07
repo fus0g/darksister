@@ -3,6 +3,19 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.7.0] - 2026-12-07
+
+### Added
+- Vulkan on X11: `Renderer::initX11(windowId)` presents to an X11 window on the GPU. The driver's xcb connection comes from libxcb loaded at run time, so nothing new is linked; if it is missing, or the driver has no X11 support, the CPU renderer takes over as before.
+- Translucent X11 windows: under a compositing manager (`_NET_WM_CM_S0` has an owner) the window gets a 32 bit ARGB visual, `Window::supportsAlpha()` is true and blur is requested with `_KDE_NET_WM_BLUR_BEHIND_REGION`.
+- `darksister.compose`: dead keys and Compose sequences from the locale's Compose table (libxkbcommon), on both Wayland and X11.
+- X11 clipboard text of any size (ICCCM INCR, both directions).
+- X11 file drops (XDND 5, `text/uri-list`): `WindowCallbacks::onDropFiles`.
+- `Window::x11WindowId()`, `X11Window::setBlur`, `Connection::createColormap`.
+
+### Fixed
+- `createWindow` wrote its attribute values in the wrong order when a border pixel was requested.
+
 ## [0.6.0] - 2026-12-07
 
 ### Added
