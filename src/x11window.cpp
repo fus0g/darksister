@@ -301,6 +301,7 @@ void X11Window::handle(const x11::Event& e) {
             if (exposeX1_ <= exposeX0_) { exposeX0_ = x; exposeY0_ = y; exposeX1_ = x + w; exposeY1_ = y + h; }
             else { exposeX0_ = std::min(exposeX0_, x); exposeY0_ = std::min(exposeY0_, y); exposeX1_ = std::max(exposeX1_, x + w); exposeY1_ = std::max(exposeY1_, y + h); }
             configured_ = true;
+            if (frame_.empty() && cb_.onExpose) cb_.onExpose();   // GPU rendering: the program has to draw again
             break;
         }
         case PropertyNotify: {
@@ -470,6 +471,25 @@ void X11Window::setIcon(const std::vector<std::uint32_t>& argb, int size) {
         data.push_back(a << 24 | un((p >> 16) & 0xFF) << 16 | un((p >> 8) & 0xFF) << 8 | un(p & 0xFF));
     }
     conn_.changeProperty(win_, atoms_->netWmIcon, kCardinal, 32, bytesOf(data));
+}
+
+bool X11Window::presentPixels(std::span<const std::uint8_t> rgba, int width, int height, std::span<const IRect> damage) {
+    const std::size_t n = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+    if (width <= 0 || height <= 0 || rgba.size() < n || !conn_.alive()) return false;
+    if (frame_.size() != n || frameW_ != width || frameH_ != height) return presentPixels(rgba, width, height);   // no cached frame of this size: all of it
+    for (const IRect& d : damage) {
+        const IRect r = d.intersect({0, 0, width, height});
+        if (r.empty()) continue;
+        for (int y = r.y0; y < r.y1; ++y) {   // bring the cached copy up to date, then send that part
+            const std::size_t from = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(r.x0)) * 4;
+            const std::size_t to = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(r.x1)) * 4;
+            for (std::size_t i = from; i < to; i += 4) {
+                frame_[i] = rgba[i + 2]; frame_[i + 1] = rgba[i + 1]; frame_[i + 2] = rgba[i]; frame_[i + 3] = argb_ ? rgba[i + 3] : 0;
+            }
+        }
+        repaint(r.x0, r.y0, r.width(), r.height());
+    }
+    return conn_.alive();
 }
 
 bool X11Window::presentPixels(std::span<const std::uint8_t> rgba, int width, int height) {

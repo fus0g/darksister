@@ -81,17 +81,37 @@ void boxBlur(std::vector<float>& img, std::vector<float>& tmp, int w, int h, int
 
 void SoftRenderer::render(const DrawList& dl, const FontAtlas& font, Color clear, bool translucent, int width, int height,
                           std::vector<std::uint8_t>& out) {
+    renderClip(dl, font, clear, translucent, std::max(width, 0), std::max(height, 0), out, {0, 0, std::max(width, 0), std::max(height, 0)});
+}
+
+void SoftRenderer::renderRegions(const DrawList& dl, const FontAtlas& font, Color clear, bool translucent, int width, int height,
+                                 std::vector<std::uint8_t>& out, std::span<const IRect> clips) {
     width = std::max(width, 0);
     height = std::max(height, 0);
+    const bool glass = std::ranges::any_of(dl.segs(), [](const auto& s) { return s.mode == DrawList::Mode::Glass; });
+    if (glass || fbW_ != width || fbH_ != height || out.size() != static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4) {
+        renderClip(dl, font, clear, translucent, width, height, out, {0, 0, width, height});
+        return;
+    }
+    for (const IRect& c : clips) {
+        const IRect r = c.intersect({0, 0, width, height});
+        if (!r.empty()) renderClip(dl, font, clear, translucent, width, height, out, r);
+    }
+}
+
+void SoftRenderer::renderClip(const DrawList& dl, const FontAtlas& font, Color clear, bool translucent, int width, int height,
+                              std::vector<std::uint8_t>& out, IRect clip) {
     const std::size_t pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
     const float ca = translucent ? static_cast<float>(clear.a) * kInv255 : 1.0f;
-    fb_.assign(pixels * 4, 0.0f);
-    for (std::size_t i = 0; i < pixels; ++i) {
-        fb_[i * 4 + 0] = static_cast<float>(clear.r) * kInv255 * ca;
-        fb_[i * 4 + 1] = static_cast<float>(clear.g) * kInv255 * ca;
-        fb_[i * 4 + 2] = static_cast<float>(clear.b) * kInv255 * ca;
-        fb_[i * 4 + 3] = ca;
-    }
+    if (fbW_ != width || fbH_ != height || fb_.size() != pixels * 4) { clip = {0, 0, width, height}; fb_.assign(pixels * 4, 0.0f); fbW_ = width; fbH_ = height; }
+    for (int y = clip.y0; y < clip.y1; ++y)   // clear the part being redrawn (the rest keeps the last frame)
+        for (int x = clip.x0; x < clip.x1; ++x) {
+            float* d = &fb_[(static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4];
+            d[0] = static_cast<float>(clear.r) * kInv255 * ca;
+            d[1] = static_cast<float>(clear.g) * kInv255 * ca;
+            d[2] = static_cast<float>(clear.b) * kInv255 * ca;
+            d[3] = ca;
+        }
 
     const std::uint8_t* glyphs = font.pixels();   // null until the atlas has been sized: then only the white block (plain rectangles) exists
     auto coverageAt = [&](float u, float v) {
@@ -145,8 +165,9 @@ void SoftRenderer::render(const DrawList& dl, const FontAtlas& font, Color clear
             const float ringWidth = ring ? q.u1 : 0.0f;   // a ring keeps its width in the third uv slot
             const float hw = q.w * 0.5f, hh = q.h * 0.5f, cx = q.x + hw, cy = q.y + hh;
             const bool constantUv = ring || (q.u0 == q.u1 && q.v0 == q.v1);
-            const int px0 = std::max(0, static_cast<int>(std::ceil(q.x - 0.5f))), px1 = std::min(width, static_cast<int>(std::ceil(q.x + q.w - 0.5f)));
-            const int py0 = std::max(0, static_cast<int>(std::ceil(q.y - 0.5f))), py1 = std::min(height, static_cast<int>(std::ceil(q.y + q.h - 0.5f)));
+            const int px0 = std::max(clip.x0, static_cast<int>(std::ceil(q.x - 0.5f))), px1 = std::min(clip.x1, static_cast<int>(std::ceil(q.x + q.w - 0.5f)));
+            const int py0 = std::max(clip.y0, static_cast<int>(std::ceil(q.y - 0.5f))), py1 = std::min(clip.y1, static_cast<int>(std::ceil(q.y + q.h - 0.5f)));
+            if (px0 >= px1 || py0 >= py1) continue;   // outside what is being redrawn
             const bool plain = !image && m != DrawList::Mode::Glass;                       // a rectangle, ring or glyph
             const float constCov = plain && constantUv ? coverageAt(q.u0, q.v0) : 0.0f;    // plain rectangles sample one atlas pixel, once
             const bool solid = plain && !ring && constantUv && radius >= 0.0f;            // one coverage value, a rounded box at most
@@ -260,7 +281,11 @@ void SoftRenderer::render(const DrawList& dl, const FontAtlas& font, Color clear
     if (items.size() > at) drawRun(at, items.size(), mode);
 
     out.resize(pixels * 4);
-    for (std::size_t i = 0; i < pixels * 4; ++i) out[i] = static_cast<std::uint8_t>(clamp01(fb_[i]) * 255.0f + 0.5f);
+    for (int y = clip.y0; y < clip.y1; ++y) {
+        const std::size_t from = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(clip.x0)) * 4;
+        const std::size_t to = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(clip.x1)) * 4;
+        for (std::size_t i = from; i < to; ++i) out[i] = static_cast<std::uint8_t>(clamp01(fb_[i]) * 255.0f + 0.5f);
+    }
 }
 
 }  // namespace darksister

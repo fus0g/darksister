@@ -21,6 +21,7 @@ export module darksister.wayland;
 import std;
 import darksister.input;
 import darksister.compose;
+import darksister.geometry;
 import darksister.util;
 import darksister.x11window;
 
@@ -104,6 +105,8 @@ public:
     // renderer produces them), copied into a shared-memory buffer and committed. Two buffers alternate; false when both are still
     // held by the compositor (try again with the next frame) or there is no wl_shm.
     bool presentPixels(std::span<const std::uint8_t> rgba, int width, int height);
+    // The same, when only `damage` (physical pixels) differs from the frame shown before: only that is copied and reported to the compositor.
+    bool presentPixels(std::span<const std::uint8_t> rgba, int width, int height, std::span<const IRect> damage);
     void startMove() { if (x11_) { x11_->startMove(); return; } if (toplevel_ && seat_) xdg_toplevel_move(toplevel_, seat_, inputSerial_); }
     void startResize(Edge e) {
         if (x11_) { x11_->startResize(e); return; }
@@ -250,7 +253,7 @@ private:
     Compose compose_{environmentLocale()};
     std::unique_ptr<X11Window> x11_;   // the X11 backend, when that is the windowing system in use
     std::expected<void, std::string> createX11(std::string_view title, int width, int height, const WindowConfig& config);
-    struct ShmBuffer { wl_buffer* buffer = nullptr; bool busy = false; };
+    struct ShmBuffer { wl_buffer* buffer = nullptr; bool busy = false; IRect stale; };   // stale: where it differs from the newest frame
     std::array<ShmBuffer, 2> shmBuffers_{};
     void* shmMap_ = nullptr;
     std::size_t shmBytes_ = 0;

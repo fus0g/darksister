@@ -6,6 +6,7 @@ export module darksister.x11window;
 import std;
 import darksister.input;
 import darksister.compose;
+import darksister.geometry;
 import darksister.x11;
 
 export namespace darksister {
@@ -39,6 +40,8 @@ public:
     void setIcon(const std::vector<std::uint32_t>& argb, int size);
     // `rgba` is width * height RGBA8 pixels; the window has no alpha, so the alpha channel is ignored.
     bool presentPixels(std::span<const std::uint8_t> rgba, int width, int height);
+    // Only `damage` differs from the frame sent before (the cached copy is brought up to date there and just that part is sent).
+    bool presentPixels(std::span<const std::uint8_t> rgba, int width, int height, std::span<const IRect> damage);
     void startMove();
     void startResize(Edge e);
     void setMaximized();

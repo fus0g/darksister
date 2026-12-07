@@ -36,6 +36,9 @@ struct WindowCallbacks {
     std::function<void(float dxPx, float dyPx, int stepsX, int stepsY)> onScroll;
     std::function<void(bool focused)> onFocus;
     std::function<void()> onClose;
+    // Part of the window was uncovered and its pixels are gone (X11 without a compositor): draw a new frame and call Renderer::invalidate().
+    // Not called when the library can restore the picture itself (a CPU-rendered frame is kept and sent again).
+    std::function<void()> onExpose;
     // Files dropped on the window (absolute paths; X11 XDND with text/uri-list). Not delivered on Wayland yet.
     std::function<void(const std::vector<std::string>&)> onDropFiles;
 };

@@ -3,6 +3,14 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.8.0] - 2026-12-07
+
+### Added
+- `darksister.layout`: a flexbox-style layout engine. A `Tree` of nodes with a `Style` each (row / column, wrap, grow / shrink / basis, gap, padding, margin, justify / align, min / max sizes, percentages, absolute insets) gets a rectangle per node from `compute`. Leaves with a content size of their own (text, images) give a `MeasureFn`. Results are cached per node: a change marks the node and its ancestors dirty and only those branches are laid out again; a frame in which nothing changed costs nothing. `Tree::pixels` snaps edges to whole device pixels so neighbours share an edge. It only does arithmetic: nothing in it knows about drawing, windows or fonts.
+- `darksister.damage`: `DamageTracker` compares each `DrawList` with the previous one and reports the pixel rectangles that differ (`Damage`), exactly: everything outside them looks the same as before. It sees moved, recoloured, added, removed and reordered quads, treats a change under a glass quad as total, and reports everything when the size, clear colour or atlas content changed.
+- Partial redraw and presentation on the CPU path: `SoftRenderer::renderRegions` redraws only given rectangles and the renderer uses it with the tracker's rectangles (a small change on a 1280x800 frame takes about 3 ms instead of about 110 ms, with identical pixels). `Renderer::setSoftwarePresenter` also accepts a presenter that is told the damage, `Window::presentPixels(rgba, w, h, damage)` copies and reports only that part (Wayland: per buffer, since two buffers alternate; X11: only that part is sent), `Renderer::invalidate()` and `Renderer::lastDamage()`.
+- `WindowCallbacks::onExpose` (X11 with GPU rendering and no compositing manager: the uncovered part is gone and the program draws again), `IRect`.
+
 ## [0.7.0] - 2026-12-07
 
 ### Added

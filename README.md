@@ -145,6 +145,52 @@ ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h) { r
 On X11 initialise the renderer with `ren.initX11(win.x11WindowId())` instead of `ren.init(win.display(), win.surface())` (`win.usingX11()` tells which; `display()` and `surface()` are null there). Both use the GPU; the CPU renderer is the fallback in either case. The scale on X11 comes from
 `Xft.dpi` (120 dpi is 125%, 144 dpi is 150%) unless `WindowConfig::forceScale` is set.
 
+## Layout
+
+`darksister.layout` is a flexbox-style engine. It only does arithmetic, so use it with or without the rest:
+
+```cpp
+layout::Tree tree;
+layout::Style column; column.direction = layout::Direction::Column; column.padding = layout::Edges::all(8); column.rowGap = 4;
+const auto root = tree.add(column);
+layout::Style bar; bar.height = layout::Length::px(28);                 // full width (the default stretch), 28 px high
+const auto toolbar = tree.add(bar, root);
+layout::Style body; body.grow = 1;                                       // takes what is left
+const auto content = tree.add(body, root);
+const auto label = tree.add({}, toolbar, [&](float availW, float) {      // a leaf with a content size of its own
+    return layout::Size{measureText(availW), 18};
+});
+tree.compute(root, windowWidth, windowHeight);
+const Rect r = tree.pixels(content, scale);                              // absolute, edges on whole device pixels
+```
+
+Sizes are border-box, in logical pixels, and each node's rectangle is relative to its parent. Changing a style or calling `markDirty` on a
+leaf whose content changed marks that node and its ancestors dirty; the next `compute` redoes only those branches, and does nothing at all
+when nothing changed.
+
+## Only what changed
+
+A program draws its whole `DrawList` every frame; `DamageTracker` says which pixels differ from the previous frame:
+
+```cpp
+DamageTracker tracker;
+const Damage d = tracker.update(drawList, clearColor, widthPx, heightPx);
+if (d.full) { /* everything */ } else for (const IRect& r : d.rects) { /* just these */ }
+```
+
+On the CPU path (the fallback, and X11 without Vulkan) the renderer does this by itself: it redraws only the damaged rectangles
+(`SoftRenderer::renderRegions`) and hands the presenter the damage, so a blinking caret costs about 3 ms instead of a full 100 ms frame and
+only the changed pixels are copied and sent (Wayland shared memory, X11 `PutImage`). Give the renderer a presenter that takes the damage:
+
+```cpp
+ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h, std::span<const IRect> damage) {
+    return win.presentPixels(px, w, h, damage);
+}, win.supportsAlpha());
+```
+
+The result is exact: redrawing only the reported rectangles gives the same bytes as a full redraw (a randomised test checks that). A change
+under a glass quad counts as a change of everything. Call `Renderer::invalidate()` when the pixels were lost.
+
 ## Vector paths
 
 ```cpp

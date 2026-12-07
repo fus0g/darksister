@@ -15,6 +15,8 @@ import darksister.draw;
 import darksister.font;
 import darksister.image;
 import darksister.raster;
+import darksister.damage;
+import darksister.geometry;
 
 namespace darksister {
 
@@ -76,9 +78,17 @@ public:
     // How a frame reaches the screen when the CPU renderer is in use (it has no swapchain): pass Window::presentPixels. Without it
     // the CPU renderer cannot be used and init() fails when Vulkan does.
     using Presenter = std::function<bool(std::span<const std::uint8_t> rgba, int width, int height)>;
+    // The same, told what changed since the last frame that was shown (physical pixels; empty: nothing): Window::presentPixels with a
+    // damage list. Only that part of `rgba` differs from what the presenter got before, so it may copy and send just that.
+    using DamagePresenter = std::function<bool(std::span<const std::uint8_t> rgba, int width, int height, std::span<const IRect> damage)>;
+    void setSoftwarePresenter(DamagePresenter presenter, bool supportsAlpha = true) { presentD_ = std::move(presenter); present_ = [this](std::span<const std::uint8_t> px, int w, int h) { return presentD_(px, w, h, std::array<IRect, 1>{IRect{0, 0, w, h}}); }; presentAlpha_ = supportsAlpha; }
+    // Forget what the last frame looked like: the next frame is drawn and sent whole (the window was exposed, the pixels were lost).
+    void invalidate() { damage_.invalidate(); pendingFull_ = true; }
+    // What the last frame changed (CPU renderer): for tests and for programs that want to know.
+    const Damage& lastDamage() const { return lastDamage_; }
     // `supportsAlpha`: whether what the presenter shows can be translucent (Window::supportsAlpha()). An X11 window cannot: then the
     // frames are drawn opaque, because pixels premultiplied by an alpha the window ignores would come out too dark.
-    void setSoftwarePresenter(Presenter presenter, bool supportsAlpha = true) { present_ = std::move(presenter); presentAlpha_ = supportsAlpha; }
+    void setSoftwarePresenter(Presenter presenter, bool supportsAlpha = true) { present_ = std::move(presenter); presentD_ = {}; presentAlpha_ = supportsAlpha; }
     bool software() const { return soft_; }   // true when frames are drawn on the CPU
 
     // `wlDisplay` / `wlSurface` are the wl_display* and wl_surface* of the window.
@@ -250,6 +260,10 @@ private:
     RendererConfig cfg_;
     bool soft_ = false;
     SoftRenderer sr_;
+    DamageTracker damage_;
+    Damage lastDamage_, pending_;   // what the last frame changed; what earlier frames changed that no presenter has shown yet
+    bool pendingFull_ = false;
+    DamagePresenter presentD_;
     Presenter present_;
     bool presentAlpha_ = true;
     std::vector<std::uint8_t> softPx_;

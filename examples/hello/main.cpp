@@ -164,7 +164,7 @@ int main(int argc, char** argv) {
     if (forceSoftware) rc.software = SoftwareMode::Always;
     ren.configure(rc);
     // Where a CPU-rendered frame goes. Always set it: then the renderer falls back by itself when Vulkan cannot start.
-    ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h) { return win.presentPixels(px, w, h); }, win.supportsAlpha());
+    ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h, std::span<const IRect> damage) { return win.presentPixels(px, w, h, damage); }, win.supportsAlpha());
     if (auto r = win.usingX11() ? ren.initX11(win.x11WindowId()) : ren.init(win.display(), win.surface()); !r) { std::println(std::cerr, "hello: {}", r.error()); return 1; }
     ren.setExtent(static_cast<std::uint32_t>(physical(win.width(), scale)), static_cast<std::uint32_t>(physical(win.height(), scale)));
     std::println("Vulkan device: {}   scale: {}x", ren.deviceName(), scale);

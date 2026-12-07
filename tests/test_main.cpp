@@ -13,6 +13,7 @@ void runPathTests();
 void runX11Tests();
 void runComposeTests();
 void runLayoutTests();
+void runDamageTests();
 
 int main() {
     runUtilTests();
@@ -24,6 +25,7 @@ int main() {
     runX11Tests();
     runComposeTests();
     runLayoutTests();
+    runDamageTests();
     if (failures == 0) std::println("all tests passed");
     return failures == 0 ? 0 : 1;
 }

@@ -122,7 +122,12 @@ void Window::destroyShmBuffers() {
 }
 
 bool Window::presentPixels(std::span<const std::uint8_t> rgba, int width, int height) {
-    if (x11_) return x11_->presentPixels(rgba, width, height);
+    const IRect whole{0, 0, width, height};
+    return presentPixels(rgba, width, height, std::span<const IRect>(&whole, 1));
+}
+
+bool Window::presentPixels(std::span<const std::uint8_t> rgba, int width, int height, std::span<const IRect> damage) {
+    if (x11_) return x11_->presentPixels(rgba, width, height, damage);
     if (!shm_ || !surface_ || width <= 0 || height <= 0 || rgba.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4) return false;
     if (width != shmW_ || height != shmH_) {   // a new size: a new pool with two buffers
         destroyShmBuffers();
@@ -137,6 +142,7 @@ bool Window::presentPixels(std::span<const std::uint8_t> rgba, int width, int he
             shmBuffers_[i].buffer = wl_shm_pool_create_buffer(pool, static_cast<int>(i * bytes), width, height, width * 4, WL_SHM_FORMAT_ARGB8888);
             static const wl_buffer_listener release = {[](void* d, wl_buffer*) { static_cast<ShmBuffer*>(d)->busy = false; }};
             wl_buffer_add_listener(shmBuffers_[i].buffer, &release, &shmBuffers_[i]);
+            shmBuffers_[i].stale = {0, 0, width, height};   // nothing in it yet
         }
         wl_shm_pool_destroy(pool);
         ::close(fd);
@@ -150,12 +156,24 @@ bool Window::presentPixels(std::span<const std::uint8_t> rgba, int width, int he
         if (!shmBuffers_[i].busy) { pick = i; break; }
     if (pick == shmBuffers_.size()) return false;   // both are on screen or queued: the frame waits
     auto* dst = static_cast<std::uint8_t*>(shmMap_) + pick * shmBytes_;
-    for (std::size_t i = 0; i < shmBytes_; i += 4) {   // RGBA -> the compositor's ARGB8888 (little endian: B, G, R, A)
-        dst[i] = rgba[i + 2]; dst[i + 1] = rgba[i + 1]; dst[i + 2] = rgba[i]; dst[i + 3] = rgba[i + 3];
+    // This buffer is two frames old: it needs this frame's changes and those it missed. The other one gets this frame's changes to its list.
+    IRect changed;
+    for (const IRect& r : damage) changed = changed.unite(r.intersect({0, 0, width, height}));
+    const IRect copy = shmBuffers_[pick].stale.unite(changed).intersect({0, 0, width, height});
+    for (int y = copy.y0; y < copy.y1; ++y) {   // RGBA -> the compositor's ARGB8888 (little endian: B, G, R, A)
+        const std::size_t from = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(copy.x0)) * 4;
+        const std::size_t to = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(copy.x1)) * 4;
+        for (std::size_t i = from; i < to; i += 4) { dst[i] = rgba[i + 2]; dst[i + 1] = rgba[i + 1]; dst[i + 2] = rgba[i]; dst[i + 3] = rgba[i + 3]; }
     }
+    shmBuffers_[pick].stale = {};
+    for (std::size_t i = 0; i < shmBuffers_.size(); ++i)
+        if (i != pick) shmBuffers_[i].stale = shmBuffers_[i].stale.unite(changed);
     shmBuffers_[pick].busy = true;
     wl_surface_attach(surface_, shmBuffers_[pick].buffer, 0, 0);
-    wl_surface_damage_buffer(surface_, 0, 0, width, height);
+    for (const IRect& r : damage) {
+        const IRect c = r.intersect({0, 0, width, height});
+        if (!c.empty()) wl_surface_damage_buffer(surface_, c.x0, c.y0, c.width(), c.height());
+    }
     wl_surface_commit(surface_);
     wl_display_flush(display_);
     return true;

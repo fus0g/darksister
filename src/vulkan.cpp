@@ -38,6 +38,7 @@ const char* resultName(VkResult r) {
 namespace darksister {
 
 std::expected<void, std::string> Renderer::initSoft() {
+        damage_.invalidate(); pending_ = {}; pendingFull_ = true;
         if (!present_) return std::unexpected("no presenter for the CPU renderer");
         soft_ = true;
         deviceName_ = "CPU (software renderer)";
@@ -130,8 +131,26 @@ RenderStatus Renderer::renderSoft(const DrawList& dl, FontAtlas& font, Color cle
         const int w = static_cast<int>(reqW_), h = static_cast<int>(reqH_);
         if (w <= 0 || h <= 0) return RenderStatus::Skipped;
         sr_.setPictures(pics_);
-        sr_.render(dl, font, clear, translucent_, w, h, softPx_);
-        if (!present_(softPx_, w, h)) return RenderStatus::Skipped;   // the compositor still holds both buffers
+        const std::uint64_t version = (static_cast<std::uint64_t>(font.generation()) << 32) | (pics_ ? pics_->epoch() : 0u);
+        lastDamage_ = damage_.update(dl, clear, w, h, version);
+        if (!shotPath_.empty()) lastDamage_.full = true;   // (a screenshot is of the whole frame)
+        if (lastDamage_.full || softPx_.size() != static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4) sr_.render(dl, font, clear, translucent_, w, h, softPx_);
+        else if (!lastDamage_.rects.empty()) sr_.renderRegions(dl, font, clear, translucent_, w, h, softPx_, lastDamage_.rects);
+        // what a presenter has not seen yet: this frame's changes and those of frames it refused
+        Damage toShow = lastDamage_;
+        if (pendingFull_ || pending_.full) toShow.full = true;
+        else if (!pending_.rects.empty() && !toShow.full) toShow.rects.insert(toShow.rects.end(), pending_.rects.begin(), pending_.rects.end());
+        bool shown;
+        if (presentD_) {
+            const std::vector<IRect> whole{IRect{0, 0, w, h}};
+            shown = presentD_(softPx_, w, h, toShow.full ? std::span<const IRect>(whole) : std::span<const IRect>(toShow.rects));
+        } else shown = present_(softPx_, w, h);
+        if (!shown) {   // the compositor still holds both buffers: remember what this frame changed for the next try
+            pending_ = toShow;
+            pendingFull_ = pendingFull_ || toShow.full;
+            return RenderStatus::Skipped;
+        }
+        pending_ = {}; pendingFull_ = false;
         if (!shotPath_.empty()) {
             std::vector<std::uint8_t> px = softPx_;
             for (std::size_t i = 0; i < px.size(); i += 4) {

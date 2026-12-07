@@ -7,6 +7,7 @@ export module darksister.raster;
 import std;
 import darksister.draw;
 import darksister.font;
+import darksister.geometry;
 import darksister.image;
 
 export namespace darksister {
@@ -22,8 +23,17 @@ public:
     void render(const DrawList& dl, const FontAtlas& font, Color clear, bool translucent, int width, int height,
                 std::vector<std::uint8_t>& out);
 
+    // The same, but only inside `clips` (physical pixels): `out` must hold the previous frame (same size) and everything outside the
+    // rectangles is left as it is. Use it with the rectangles of a DamageTracker. Falls back to a whole frame when `out` has another size
+    // or the list uses glass (which blurs the area around it).
+    void renderRegions(const DrawList& dl, const FontAtlas& font, Color clear, bool translucent, int width, int height,
+                       std::vector<std::uint8_t>& out, std::span<const IRect> clips);
+
 private:
+    void renderClip(const DrawList& dl, const FontAtlas& font, Color clear, bool translucent, int width, int height,
+                    std::vector<std::uint8_t>& out, IRect clip);
     ImageAtlas* pics_ = nullptr;
+    int fbW_ = 0, fbH_ = 0;   // the size fb_ holds a frame of
     std::vector<float> fb_, scene_, blur_, tmp_;   // the frame, a copy of it for glass, and the blurred copy (premultiplied RGBA floats)
 };
 
