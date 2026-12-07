@@ -9,6 +9,7 @@ void runUiTests();
 void runRasterTests();
 void runBidiTests();
 void runShapeTests();
+void runPathTests();
 
 int main() {
     runUtilTests();
@@ -16,6 +17,7 @@ int main() {
     runRasterTests();
     runBidiTests();
     runShapeTests();
+    runPathTests();
     if (failures == 0) std::println("all tests passed");
     return failures == 0 ? 0 : 1;
 }

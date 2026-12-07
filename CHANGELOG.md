@@ -3,6 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.5.0] - 2026-12-07
+
+### Added
+- `darksister.path`: vector paths (lines, quadratic and cubic curves, rounded rectangles, ellipses, polygons) filled with the non-zero or even-odd rule or stroked with width, butt / square / round caps, miter / bevel / round joins and a miter limit. `DrawList::fillPath` and `strokePath` draw them through cached coverage masks, so the GPU and CPU renderers agree. `FontAtlas::findImage` and an offset on `FontAtlas::image` support it.
+
 ## [0.4.0] - 2026-12-07
 
 ### Added

@@ -20,6 +20,39 @@ float DrawList::text(FontAtlas& font, float x, float y, std::string_view s, Colo
     return x;
 }
 
+namespace {
+
+std::uint64_t mixHash(std::uint64_t h, std::uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); return h; }
+
+}  // namespace
+
+void DrawList::fillPath(FontAtlas& font, float x, float y, const Path& path, Color c, FillRule rule) {
+    if (path.empty() || c.a == 0) return;
+    const float ix = std::floor(x), iy = std::floor(y);
+    const float qx = std::round((x - ix) * 4) / 4, qy = std::round((y - iy) * 4) / 4;   // a quarter pixel is as fine as the eye sees
+    const std::uint64_t key = (1ull << 61) | (mixHash(mixHash(mixHash(path.hash(), static_cast<std::uint64_t>(rule) + 1), static_cast<std::uint64_t>(qx * 4)), static_cast<std::uint64_t>(qy * 4) + 7) & 0x1FFFFFFFFFFFFFFFull);
+    if (const Glyph* g = font.findImage(key)) { glyph(*g, ix, iy, c); return; }
+    const Mask m = rasterizeFill(path, rule, qx, qy);
+    const Glyph& g = m.empty() ? font.image(key, 1, 1, [](std::uint8_t* p) { p[0] = 0; })
+                               : font.image(key, m.width, m.height, [&](std::uint8_t* out) { std::memcpy(out, m.px.data(), m.px.size()); }, static_cast<float>(m.x), static_cast<float>(m.y));
+    glyph(g, ix, iy, c);
+}
+
+void DrawList::strokePath(FontAtlas& font, float x, float y, const Path& path, const StrokeStyle& style, Color c) {
+    if (path.empty() || c.a == 0 || style.width <= 0) return;
+    const float ix = std::floor(x), iy = std::floor(y);
+    const float qx = std::round((x - ix) * 4) / 4, qy = std::round((y - iy) * 4) / 4;
+    std::uint64_t h = mixHash(path.hash(), std::bit_cast<std::uint32_t>(style.width));
+    h = mixHash(h, static_cast<std::uint64_t>(style.cap) * 16 + static_cast<std::uint64_t>(style.join));
+    h = mixHash(h, std::bit_cast<std::uint32_t>(style.miterLimit));
+    const std::uint64_t key = (1ull << 60) | (mixHash(mixHash(h, static_cast<std::uint64_t>(qx * 4)), static_cast<std::uint64_t>(qy * 4) + 7) & 0x0FFFFFFFFFFFFFFFull);
+    if (const Glyph* g = font.findImage(key)) { glyph(*g, ix, iy, c); return; }
+    const Mask m = rasterizeStroke(path, style, qx, qy);
+    const Glyph& g = m.empty() ? font.image(key, 1, 1, [](std::uint8_t* p) { p[0] = 0; })
+                               : font.image(key, m.width, m.height, [&](std::uint8_t* out) { std::memcpy(out, m.px.data(), m.px.size()); }, static_cast<float>(m.x), static_cast<float>(m.y));
+    glyph(g, ix, iy, c);
+}
+
 float DrawList::titleText(FontAtlas& font, float x, float y, std::string_view s, Color c) {
     const float base = std::round(y) + font.titleBaseline();
     const ShapedText& st = font.shapeTitle(s);

@@ -17,6 +17,7 @@ It was written for the [Daemon IDE](https://github.com/fus0g/Daemon), which draw
 | `darksister.raster` | `SoftRenderer`: draws a `DrawList` on the CPU with the same result as the Vulkan pipeline (used as the fallback when Vulkan is unusable, for tests, and for headless screenshots) |
 | `darksister.draw` | `DrawList` (rectangles, rounded rects, rings, glyphs, text on a grid or proportional, images) and `Color` |
 | `darksister.font` | `FontAtlas`: system font discovery, a code (monospace) face and a UI (proportional) face, a heading size, glyph rasterisation with stb_truetype, the icon font, and **text shaping**: HarfBuzz (kerning, ligatures, Arabic joining, Indic and other complex scripts), mixed left-to-right and right-to-left text, and per-character font fallback from the installed fonts |
+| `darksister.path` | `Path` (lines, quadratic and cubic curves, rounded rectangles, ellipses, polygons), filled (non-zero or even-odd) or stroked (width, caps, joins, miter limit): `DrawList::fillPath` / `strokePath` |
 | `darksister.bidi` | the Unicode Bidirectional Algorithm (UAX #9), passing all 91,707 cases of the official conformance test |
 | `darksister.image` | PNG, JPEG, GIF, BMP (stb_image) and SVG (NanoSVG) decoding, mip pyramids, an image atlas |
 | `darksister.icons` | Material Design Icons glyphs, and a small vector icon toolkit (rounded rects, circles, capsules, polygons, rings) for icons you draw yourself |
@@ -128,6 +129,20 @@ every frame costs a lookup. `FontAtlas::shapeUi` gives the glyphs and their clus
 
 The code font (`DrawList::text`) stays on a fixed character grid on purpose, as an editor needs: one cell per code point, with
 the same font fallback for missing characters, but no shaping.
+
+## Vector paths
+
+```cpp
+Path heart;
+heart.moveTo(0, 12).cubicTo(-38, -14, -14, -40, 0, -16).cubicTo(14, -40, 38, -14, 0, 12).close();
+dl.fillPath(font, 100, 100, heart, Color::rgb(0xe0454d));
+dl.strokePath(font, 200, 100, heart, StrokeStyle{.width = 3, .join = LineJoin::Round}, Color::rgb(0xffffff));
+```
+
+A path is rasterised once into an anti-aliased coverage mask (exact horizontal coverage, 16 sub-scanlines) that is cached in the font atlas
+and drawn like a glyph, so the GPU and the CPU renderer show the same pixels, there is no second pipeline to keep in step, and a path that
+does not change costs one textured quad per frame. A path that changes every frame is re-rasterised on the CPU each frame, so animate
+large shapes sparingly; shapes over about 2000 pixels across are not drawn.
 
 ## The icon font
 

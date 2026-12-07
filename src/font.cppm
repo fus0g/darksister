@@ -131,7 +131,13 @@ public:
 
     // Caches an arbitrary w x h coverage bitmap (icons) under `key`; `render` fills w*h bytes.
     // The reference stays valid until the next setSizes().
-    const Glyph& image(std::uint64_t key, int w, int h, const std::function<void(std::uint8_t*)>& render);
+    // `offsetX` / `offsetY` become the glyph's bitmap offset from the pen (what draws a shape whose mask starts left of / above its origin).
+    const Glyph& image(std::uint64_t key, int w, int h, const std::function<void(std::uint8_t*)>& render, float offsetX = 0, float offsetY = 0);
+    // The cached bitmap under `key`, or null: lets a caller skip building the bitmap when it is already there.
+    const Glyph* findImage(std::uint64_t key) const {
+        const auto it = images_.find(key);
+        return it == images_.end() ? nullptr : &it->second;
+    }
 
     const std::uint8_t* pixels() const { return atlas_.data(); }
 

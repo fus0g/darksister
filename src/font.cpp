@@ -141,7 +141,7 @@ std::string FontAtlas::uiEllipsize(std::string_view s, float maxW) {
     return std::string(s.substr(0, lo == 0 ? 0 : cuts[lo - 1])) + "\xE2\x80\xA6";
 }
 
-const Glyph& FontAtlas::image(std::uint64_t key, int w, int h, const std::function<void(std::uint8_t*)>& render) {
+const Glyph& FontAtlas::image(std::uint64_t key, int w, int h, const std::function<void(std::uint8_t*)>& render, float offsetX, float offsetY) {
     if (auto it = images_.find(key); it != images_.end()) return it->second;
     Glyph g;
     int px = 0, py = 0;
@@ -152,6 +152,8 @@ const Glyph& FontAtlas::image(std::uint64_t key, int w, int h, const std::functi
             std::memcpy(&atlas_[static_cast<std::size_t>(py + row) * Size + px], &tmp[static_cast<std::size_t>(row) * w],
                         static_cast<std::size_t>(w));
         fillGlyph(g, px, py, w, h);
+        g.x = offsetX;
+        g.y = offsetY;
     }
     return images_.emplace(key, g).first->second;
 }

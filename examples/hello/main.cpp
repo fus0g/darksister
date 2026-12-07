@@ -15,6 +15,7 @@ import darksister.geometry;
 import darksister.icons;
 import darksister.input;
 import darksister.lineedit;
+import darksister.path;
 import darksister.raster;
 import darksister.util;
 import darksister.vulkan;
@@ -62,6 +63,37 @@ void draw(DrawList& dl, FontAtlas& font, float s, float width, float height, con
     y += font.uiLineHeight() + 10 * s;
     dl.text(font, x, y, "auto answer = 6 * 7;   // text on the code grid", Color::rgb(0x7fc97f));
     dl.text(font, x, y + font.lineHeight() + 4 * s, "Esc closes the window", kDim);
+
+    // Vector paths: filled and stroked shapes, anti-aliased, cached as masks. Coordinates are in physical pixels, like everything here.
+    const float py = y + font.lineHeight() * 2 + 18 * s;
+    Path star;
+    for (int i = 0; i < 10; ++i) {
+        const float a = static_cast<float>(i) * 0.6283185f - 1.5707963f, r = (i % 2 == 0 ? 34.0f : 14.0f) * s;
+        if (i == 0) star.moveTo(std::cos(a) * r, std::sin(a) * r); else star.lineTo(std::cos(a) * r, std::sin(a) * r);
+    }
+    star.close();
+    dl.fillPath(font, x + 40 * s, py + 38 * s, star, kAccent);
+    Path wave;
+    wave.moveTo(0, 0);
+    for (int i = 0; i < 4; ++i) wave.cubicTo((i * 50 + 15) * s, -36 * s, (i * 50 + 35) * s, 36 * s, (i + 1) * 50 * s, 0);
+    StrokeStyle line;
+    line.width = 5 * s;
+    line.cap = LineCap::Round;
+    line.join = LineJoin::Round;
+    dl.strokePath(font, x + 110 * s, py + 38 * s, wave, line, Color::rgb(0x7fc97f));
+    Path ring;
+    ring.ellipse(0, 0, 34 * s, 34 * s).ellipse(0, 0, 20 * s, 20 * s);
+    dl.fillPath(font, x + 380 * s, py + 38 * s, ring, Color::rgb(0xe6a23c), FillRule::EvenOdd);
+    Path heart;
+    heart.moveTo(0, 12 * s).cubicTo(-38 * s, -14 * s, -14 * s, -40 * s, 0, -16 * s).cubicTo(14 * s, -40 * s, 38 * s, -14 * s, 0, 12 * s).close();
+    StrokeStyle outline;
+    outline.width = 3 * s;
+    outline.join = LineJoin::Round;
+    dl.strokePath(font, x + 470 * s, py + 40 * s, heart, outline, Color::rgb(0xe0454d));
+    Path tag;
+    tag.roundRect(0, 0, 120 * s, 40 * s, 20 * s);
+    dl.fillPath(font, x + 540 * s, py + 18 * s, tag, Color::rgb(0xffffff, 28));
+    dl.strokePath(font, x + 540 * s, py + 18 * s, tag, StrokeStyle{.width = 1.5f * s}, Color::rgb(0xffffff, 90));
 }
 
 }  // namespace

@@ -4,6 +4,7 @@ export module darksister.draw;
 import std;
 import darksister.util;
 import darksister.font;
+import darksister.path;
 
 export namespace darksister {
 
@@ -82,6 +83,12 @@ public:
     // Returns the x coordinate after the last drawn cell.
     float text(FontAtlas& font, float x, float y, std::string_view s, Color c,
                float maxX = std::numeric_limits<float>::infinity());
+
+    // A vector path filled (`fillPath`) or stroked (`strokePath`) with colour `c`, its origin at (x, y). The path is rasterised once into an
+    // anti-aliased coverage mask that is cached in the font atlas (the mask is redone when the sizes change or the shape does), then
+    // drawn like a glyph. Positions are kept to a quarter pixel. Paths over about 2000 pixels in a direction are not drawn.
+    void fillPath(FontAtlas& font, float x, float y, const Path& path, Color c, FillRule rule = FillRule::NonZero);
+    void strokePath(FontAtlas& font, float x, float y, const Path& path, const StrokeStyle& style, Color c);
 
     // Heading text (the larger UI face). `y` is the top of the heading line box.
     float titleText(FontAtlas& font, float x, float y, std::string_view s, Color c);
