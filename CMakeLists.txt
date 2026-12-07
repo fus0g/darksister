@@ -111,6 +111,7 @@ target_sources(darksister
     src/image.cppm
     src/input.cppm
     src/lineedit.cppm
+    src/raster.cppm
     src/util.cppm
     src/vulkan.cppm
     src/wayland.cppm
@@ -121,6 +122,7 @@ target_sources(darksister
     src/stb_impl.cpp
     src/svg_impl.cpp
     src/image.cpp
+    src/raster.cpp
     src/util.cpp
     src/vulkan.cpp
     src/wayland.cpp)

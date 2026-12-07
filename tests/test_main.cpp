@@ -6,10 +6,12 @@ int failures = 0;
 
 void runUtilTests();
 void runUiTests();
+void runRasterTests();
 
 int main() {
     runUtilTests();
     runUiTests();
+    runRasterTests();
     if (failures == 0) std::println("all tests passed");
     return failures == 0 ? 0 : 1;
 }

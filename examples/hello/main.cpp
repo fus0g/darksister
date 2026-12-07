@@ -3,6 +3,7 @@
 //
 //   ./hello                      opens the window (Esc closes it)
 //   ./hello --screenshot out.png renders one frame to a PNG and exits
+//   ./hello --soft out.png       the same frame, drawn on the CPU: no window and no GPU needed
 //
 // It imports only darksister: no other part of any application.
 import std;
@@ -12,6 +13,8 @@ import darksister.geometry;
 import darksister.icons;
 import darksister.input;
 import darksister.lineedit;
+import darksister.raster;
+import darksister.util;
 import darksister.vulkan;
 import darksister.wayland;
 
@@ -60,12 +63,28 @@ void draw(DrawList& dl, FontAtlas& font, float s, float width, float height, con
 }  // namespace
 
 int main(int argc, char** argv) {
-    std::string screenshot;
-    for (int i = 1; i < argc; ++i)
+    std::string screenshot, soft;
+    for (int i = 1; i < argc; ++i) {
         if (std::string_view(argv[i]) == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
+        if (std::string_view(argv[i]) == "--soft" && i + 1 < argc) soft = argv[++i];
+    }
 
     FontAtlas font;
     if (auto r = font.load(); !r) { std::println(std::cerr, "hello: {}", r.error()); return 1; }
+
+    if (!soft.empty()) {   // headless: draw the frame with the CPU renderer and write it as a PNG
+        LineEdit field;
+        field.set("Hello, Wayland");
+        font.setSizes(15.0f, 14.0f);
+        DrawList dl;
+        draw(dl, font, 1.0f, 900, 560, field, true);
+        SoftRenderer sr;
+        std::vector<std::uint8_t> px;
+        sr.render(dl, font, kBackground, false, 900, 560, px);
+        if (!writePng(soft, 900, 560, px)) { std::println(std::cerr, "hello: cannot write {}", soft); return 1; }
+        std::println("software frame written to {}", soft);
+        return 0;
+    }
 
     Window win;
     LineEdit field;

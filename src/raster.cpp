@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: MIT
+// raster - implementation of module darksister.raster. The per-pixel maths follows shaders/quad.frag and shaders/glass.frag.
+module darksister.raster;
+import std;
+
+namespace darksister {
+
+namespace {
+
+constexpr float kInv255 = 1.0f / 255.0f;
+
+float clamp01(float v) { return std::clamp(v, 0.0f, 1.0f); }
+
+// Bilinear sample of an R8 atlas at normalised (u, v), clamped at the edges (texel centres at (i + 0.5) / size).
+float sampleR8(const std::uint8_t* tex, int size, float u, float v) {
+    const float x = u * static_cast<float>(size) - 0.5f, y = v * static_cast<float>(size) - 0.5f;
+    const int x0 = static_cast<int>(std::floor(x)), y0 = static_cast<int>(std::floor(y));
+    const float fx = x - static_cast<float>(x0), fy = y - static_cast<float>(y0);
+    auto t = [&](int xx, int yy) {
+        xx = std::clamp(xx, 0, size - 1);
+        yy = std::clamp(yy, 0, size - 1);
+        return static_cast<float>(tex[static_cast<std::size_t>(yy) * static_cast<std::size_t>(size) + static_cast<std::size_t>(xx)]) * kInv255;
+    };
+    const float a = t(x0, y0) + (t(x0 + 1, y0) - t(x0, y0)) * fx;
+    const float b = t(x0, y0 + 1) + (t(x0 + 1, y0 + 1) - t(x0, y0 + 1)) * fx;
+    return a + (b - a) * fy;
+}
+
+struct Px { float r = 0, g = 0, b = 0, a = 0; };
+
+// Bilinear sample of the premultiplied RGBA picture atlas.
+Px sampleRgba(const std::uint8_t* tex, int size, float u, float v) {
+    const float x = u * static_cast<float>(size) - 0.5f, y = v * static_cast<float>(size) - 0.5f;
+    const int x0 = static_cast<int>(std::floor(x)), y0 = static_cast<int>(std::floor(y));
+    const float fx = x - static_cast<float>(x0), fy = y - static_cast<float>(y0);
+    auto t = [&](int xx, int yy) {
+        xx = std::clamp(xx, 0, size - 1);
+        yy = std::clamp(yy, 0, size - 1);
+        const std::uint8_t* p = tex + (static_cast<std::size_t>(yy) * static_cast<std::size_t>(size) + static_cast<std::size_t>(xx)) * 4;
+        return Px{p[0] * kInv255, p[1] * kInv255, p[2] * kInv255, p[3] * kInv255};
+    };
+    auto mix = [](const Px& p, const Px& q, float f) { return Px{p.r + (q.r - p.r) * f, p.g + (q.g - p.g) * f, p.b + (q.b - p.b) * f, p.a + (q.a - p.a) * f}; };
+    return mix(mix(t(x0, y0), t(x0 + 1, y0), fx), mix(t(x0, y0 + 1), t(x0 + 1, y0 + 1), fx), fy);
+}
+
+// Signed distance to a rounded box (hw, hh: half size; r: corner radius) from a point `lx, ly` relative to its centre.
+float boxDistance(float lx, float ly, float hw, float hh, float radius) {
+    const float r = std::min(std::abs(radius), std::min(hw, hh));
+    const float qx = std::abs(lx) - (hw - r), qy = std::abs(ly) - (hh - r);
+    return std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - r;
+}
+
+// One box blur pass over a w * h float image of 4 channels (running sums, clamped at the edges), horizontal or vertical.
+void boxBlur(std::vector<float>& img, std::vector<float>& tmp, int w, int h, int radius, bool horizontal) {
+    tmp.resize(img.size());
+    const int len = horizontal ? w : h, lines = horizontal ? h : w;
+    const float norm = 1.0f / static_cast<float>(2 * radius + 1);
+    auto at = [&](int line, int i, int c) -> float& {
+        const std::size_t px = horizontal ? static_cast<std::size_t>(line) * static_cast<std::size_t>(w) + static_cast<std::size_t>(i)
+                                          : static_cast<std::size_t>(i) * static_cast<std::size_t>(w) + static_cast<std::size_t>(line);
+        return img[px * 4 + static_cast<std::size_t>(c)];
+    };
+    for (int line = 0; line < lines; ++line) {
+        for (int c = 0; c < 4; ++c) {
+            float sum = 0;
+            for (int i = -radius; i <= radius; ++i) sum += at(line, std::clamp(i, 0, len - 1), c);
+            for (int i = 0; i < len; ++i) {
+                const std::size_t px = horizontal ? static_cast<std::size_t>(line) * static_cast<std::size_t>(w) + static_cast<std::size_t>(i)
+                                                  : static_cast<std::size_t>(i) * static_cast<std::size_t>(w) + static_cast<std::size_t>(line);
+                tmp[px * 4 + static_cast<std::size_t>(c)] = sum * norm;
+                sum += at(line, std::clamp(i + radius + 1, 0, len - 1), c) - at(line, std::clamp(i - radius, 0, len - 1), c);
+            }
+        }
+    }
+    img.swap(tmp);
+}
+
+}  // namespace
+
+void SoftRenderer::render(const DrawList& dl, const FontAtlas& font, Color clear, bool translucent, int width, int height,
+                          std::vector<std::uint8_t>& out) {
+    width = std::max(width, 0);
+    height = std::max(height, 0);
+    const std::size_t pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    const float ca = translucent ? static_cast<float>(clear.a) * kInv255 : 1.0f;
+    fb_.assign(pixels * 4, 0.0f);
+    for (std::size_t i = 0; i < pixels; ++i) {
+        fb_[i * 4 + 0] = static_cast<float>(clear.r) * kInv255 * ca;
+        fb_[i * 4 + 1] = static_cast<float>(clear.g) * kInv255 * ca;
+        fb_[i * 4 + 2] = static_cast<float>(clear.b) * kInv255 * ca;
+        fb_[i * 4 + 3] = ca;
+    }
+
+    const std::uint8_t* glyphs = font.pixels();   // null until the atlas has been sized: then only the white block (plain rectangles) exists
+    auto coverageAt = [&](float u, float v) {
+        if (glyphs) return sampleR8(glyphs, FontAtlas::Size, u, v);
+        return u * static_cast<float>(FontAtlas::Size) < 4.0f && v * static_cast<float>(FontAtlas::Size) < 4.0f ? 1.0f : 0.0f;
+    };
+    const std::uint8_t* pictures = pics_ && !pics_->empty() ? pics_->pixels() : nullptr;
+    const auto items = dl.items();
+    const auto segs = dl.segs();
+    bool sceneCopied = false;
+
+    // Walk the draw list in runs of one mode, the way the GPU renderer does.
+    std::size_t at = 0, segIdx = 0;
+    DrawList::Mode mode = DrawList::Mode::Normal;
+    auto drawRun = [&](std::size_t from, std::size_t to, DrawList::Mode m) {
+        if (m == DrawList::Mode::Glass && !sceneCopied) {
+            // Glass blurs the frame as it is when the first glass quad starts. Only the part under the glass quads is blurred.
+            scene_ = fb_;
+            sceneCopied = true;
+            int x0 = width, y0 = height, x1 = 0, y1 = 0;
+            for (std::size_t i = from; i < items.size(); ++i) {
+                const Instance& q = items[i];
+                x0 = std::min(x0, static_cast<int>(std::floor(q.x))); y0 = std::min(y0, static_cast<int>(std::floor(q.y)));
+                x1 = std::max(x1, static_cast<int>(std::ceil(q.x + q.w))); y1 = std::max(y1, static_cast<int>(std::ceil(q.y + q.h)));
+            }
+            constexpr int kRadius = 20, kPasses = 3, kReach = kRadius * kPasses;   // about a Gaussian of sigma 20 px, like the shader
+            const int bx0 = std::max(0, x0 - kReach), by0 = std::max(0, y0 - kReach), bx1 = std::min(width, x1 + kReach), by1 = std::min(height, y1 + kReach);
+            const int bw = bx1 - bx0, bh = by1 - by0;
+            blur_.assign(pixels * 4, 0.0f);
+            if (bw > 0 && bh > 0) {
+                std::vector<float> sub(static_cast<std::size_t>(bw) * static_cast<std::size_t>(bh) * 4);
+                for (int y = 0; y < bh; ++y)
+                    for (int x = 0; x < bw; ++x)
+                        for (int c = 0; c < 4; ++c)
+                            sub[(static_cast<std::size_t>(y) * static_cast<std::size_t>(bw) + static_cast<std::size_t>(x)) * 4 + static_cast<std::size_t>(c)] =
+                                scene_[(static_cast<std::size_t>(by0 + y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(bx0 + x)) * 4 + static_cast<std::size_t>(c)];
+                for (int pass = 0; pass < kPasses; ++pass) { boxBlur(sub, tmp_, bw, bh, kRadius, true); boxBlur(sub, tmp_, bw, bh, kRadius, false); }
+                for (int y = 0; y < bh; ++y)
+                    for (int x = 0; x < bw; ++x)
+                        for (int c = 0; c < 4; ++c)
+                            blur_[(static_cast<std::size_t>(by0 + y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(bx0 + x)) * 4 + static_cast<std::size_t>(c)] =
+                                sub[(static_cast<std::size_t>(y) * static_cast<std::size_t>(bw) + static_cast<std::size_t>(x)) * 4 + static_cast<std::size_t>(c)];
+            }
+        }
+        for (std::size_t i = from; i < to; ++i) {
+            const Instance& q = items[i];
+            const float cr = static_cast<float>(q.rgba & 0xFF) * kInv255, cg = static_cast<float>((q.rgba >> 8) & 0xFF) * kInv255,
+                        cb = static_cast<float>((q.rgba >> 16) & 0xFF) * kInv255, cA = static_cast<float>((q.rgba >> 24) & 0xFF) * kInv255;
+            const bool image = q.radius >= 5000.0f, ring = q.radius >= 1000.0f && !image;
+            const float radius = image ? q.radius - 5000.0f : (ring ? q.radius - 1000.0f : q.radius);
+            const float ringWidth = ring ? q.u1 : 0.0f;   // a ring keeps its width in the third uv slot
+            const float hw = q.w * 0.5f, hh = q.h * 0.5f, cx = q.x + hw, cy = q.y + hh;
+            const bool constantUv = ring || (q.u0 == q.u1 && q.v0 == q.v1);
+            const int px0 = std::max(0, static_cast<int>(std::ceil(q.x - 0.5f))), px1 = std::min(width, static_cast<int>(std::ceil(q.x + q.w - 0.5f)));
+            const int py0 = std::max(0, static_cast<int>(std::ceil(q.y - 0.5f))), py1 = std::min(height, static_cast<int>(std::ceil(q.y + q.h - 0.5f)));
+            for (int py = py0; py < py1; ++py) {
+                const float fy = static_cast<float>(py) + 0.5f;
+                for (int px = px0; px < px1; ++px) {
+                    const float fx = static_cast<float>(px) + 0.5f;
+                    const float lx = fx - cx, ly = fy - cy;
+                    float sr, sg, sb, sa;
+                    if (m == DrawList::Mode::Glass) {
+                        const float d = boxDistance(lx, ly, hw, hh, radius);
+                        const float cov = clamp01(0.5f - d);
+                        if (cov <= 0.0f) continue;
+                        const std::size_t o = (static_cast<std::size_t>(py) * static_cast<std::size_t>(width) + static_cast<std::size_t>(px)) * 4;
+                        const float ta = cA;
+                        sr = cr * ta + blur_[o + 0] * (1.0f - ta);
+                        sg = cg * ta + blur_[o + 1] * (1.0f - ta);
+                        sb = cb * ta + blur_[o + 2] * (1.0f - ta);
+                        sa = cov;
+                    } else if (image) {
+                        const float u = q.u0 + (q.u1 - q.u0) * ((fx - q.x) / q.w), v = q.v0 + (q.v1 - q.v0) * ((fy - q.y) / q.h);
+                        const Px t = pictures ? sampleRgba(pictures, ImageAtlas::Size, u, v) : Px{};
+                        float cov = 1.0f;
+                        if (radius > 0.0f) cov = clamp01(0.5f - boxDistance(lx, ly, hw, hh, radius));
+                        const float inv = t.a > 0.0f ? 1.0f / t.a : 0.0f;   // the atlas holds premultiplied colour; blending is straight alpha
+                        sr = t.r * inv * cr; sg = t.g * inv * cg; sb = t.b * inv * cb; sa = t.a * cA * cov;
+                    } else {
+                        float cov;
+                        if (constantUv) cov = coverageAt(q.u0, q.v0);
+                        else cov = coverageAt(q.u0 + (q.u1 - q.u0) * ((fx - q.x) / q.w), q.v0 + (q.v1 - q.v0) * ((fy - q.y) / q.h));
+                        if (radius != 0.0f) {
+                            const float d = boxDistance(lx, ly, hw, hh, radius);
+                            const float inside = clamp01(0.5f - d);
+                            cov *= radius > 0.0f ? inside : 1.0f - inside;
+                            if (ring) cov = std::max(cov - clamp01(0.5f - (d + ringWidth)), 0.0f);
+                        }
+                        sr = cr; sg = cg; sb = cb; sa = cA * cov;
+                    }
+                    if (sa <= 0.0f) continue;
+                    float* d = &fb_[(static_cast<std::size_t>(py) * static_cast<std::size_t>(width) + static_cast<std::size_t>(px)) * 4];
+                    d[0] = sr * sa + d[0] * (1.0f - sa);
+                    d[1] = sg * sa + d[1] * (1.0f - sa);
+                    d[2] = sb * sa + d[2] * (1.0f - sa);
+                    // Erase blends the alpha towards the window's opacity; the others accumulate it like any "over" blend.
+                    d[3] = (m == DrawList::Mode::Erase ? ca * sa : sa) + d[3] * (1.0f - sa);
+                }
+            }
+        }
+    };
+    for (; segIdx < segs.size(); ++segIdx) {
+        const std::size_t to = std::min<std::size_t>(segs[segIdx].at, items.size());
+        if (to > at) drawRun(at, to, mode);
+        at = std::max(at, to);
+        mode = segs[segIdx].mode;
+    }
+    if (items.size() > at) drawRun(at, items.size(), mode);
+
+    out.resize(pixels * 4);
+    for (std::size_t i = 0; i < pixels * 4; ++i) out[i] = static_cast<std::uint8_t>(std::lround(clamp01(fb_[i]) * 255.0f));
+}
+
+}  // namespace darksister
