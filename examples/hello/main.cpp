@@ -82,8 +82,8 @@ int main(int argc, char** argv) {
     };
     win.onKey = [&](const KeyEvent& k) {
         if (k.key == Key::Escape) { running = false; return; }
+        // key() does the editing itself, typed characters included; it returns false for keys it has no use for.
         field.key(k, [&] { return win.clipboard(); }, [&](const std::string& t) { win.setClipboard(t); });
-        if (!k.text.empty() && !k.ctrl && !k.alt) field.insert(k.text);
         dirty = true;
     };
     win.onClose = [&] { running = false; };
