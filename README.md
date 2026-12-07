@@ -70,7 +70,10 @@ A complete program is `examples/hello/main.cpp`. The shape of every darksister p
 
 ```cpp
 import std;
-import darksister.draw;   import darksister.font;   import darksister.vulkan;   import darksister.wayland;
+import darksister.draw;
+import darksister.font;
+import darksister.vulkan;
+import darksister.wayland;
 using namespace darksister;
 
 int main() {
