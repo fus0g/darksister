@@ -147,48 +147,106 @@ void SoftRenderer::render(const DrawList& dl, const FontAtlas& font, Color clear
             const bool constantUv = ring || (q.u0 == q.u1 && q.v0 == q.v1);
             const int px0 = std::max(0, static_cast<int>(std::ceil(q.x - 0.5f))), px1 = std::min(width, static_cast<int>(std::ceil(q.x + q.w - 0.5f)));
             const int py0 = std::max(0, static_cast<int>(std::ceil(q.y - 0.5f))), py1 = std::min(height, static_cast<int>(std::ceil(q.y + q.h - 0.5f)));
-            for (int py = py0; py < py1; ++py) {
-                const float fy = static_cast<float>(py) + 0.5f;
-                for (int px = px0; px < px1; ++px) {
-                    const float fx = static_cast<float>(px) + 0.5f;
-                    const float lx = fx - cx, ly = fy - cy;
-                    float sr, sg, sb, sa;
-                    if (m == DrawList::Mode::Glass) {
+            const bool plain = !image && m != DrawList::Mode::Glass;                       // a rectangle, ring or glyph
+            const float constCov = plain && constantUv ? coverageAt(q.u0, q.v0) : 0.0f;    // plain rectangles sample one atlas pixel, once
+            const bool solid = plain && !ring && constantUv && radius >= 0.0f;            // one coverage value, a rounded box at most
+            const float solidCov = constCov;
+            const float rEff = std::min(std::abs(radius), std::min(hw, hh));
+            const bool spans = solid && (radius == 0.0f || rEff >= 1.0f);                  // its inside is flat colour: no per-pixel maths there
+            // Corner masks (negative radius: everything but the rounded box) and outlines are empty inside. Skipping that inside is
+            // what makes them cheap: a mask is as big as the panel it trims.
+            const bool maskQuad = plain && constantUv && radius < 0.0f && rEff >= 1.0f;
+            const bool ringQuad = plain && ring && radius > 0.0f;
+            const float hollowInset = ringQuad ? ringWidth + 1.0f : 1.0f;                // how far from the edge the empty inside starts
+            // A glyph quad whose texels line up one to one with the pixels is a plain copy of the atlas.
+            bool direct = false;
+            int dtx = 0, dty = 0;
+            if (plain && !constantUv && glyphs && radius == 0.0f) {
+                const float ox = q.u0 * static_cast<float>(FontAtlas::Size) - q.x, oy = q.v0 * static_cast<float>(FontAtlas::Size) - q.y;
+                const float sx = (q.u1 - q.u0) * static_cast<float>(FontAtlas::Size) / q.w, sy = (q.v1 - q.v0) * static_cast<float>(FontAtlas::Size) / q.h;
+                direct = std::abs(sx - 1.0f) < 1e-3f && std::abs(sy - 1.0f) < 1e-3f && std::abs(ox - std::round(ox)) < 1e-3f && std::abs(oy - std::round(oy)) < 1e-3f;
+                dtx = static_cast<int>(std::lround(ox)); dty = static_cast<int>(std::lround(oy));
+            }
+            auto put = [&](int px, int py, float sr, float sg, float sb, float sa) {
+                float* d = &fb_[(static_cast<std::size_t>(py) * static_cast<std::size_t>(width) + static_cast<std::size_t>(px)) * 4];
+                d[0] = sr * sa + d[0] * (1.0f - sa);
+                d[1] = sg * sa + d[1] * (1.0f - sa);
+                d[2] = sb * sa + d[2] * (1.0f - sa);
+                // Erase blends the alpha towards the window's opacity; the others accumulate it like any "over" blend.
+                d[3] = (m == DrawList::Mode::Erase ? ca * sa : sa) + d[3] * (1.0f - sa);
+            };
+            auto shade = [&](int px, int py) {   // the general case, one pixel: the maths of the shaders
+                const float fx = static_cast<float>(px) + 0.5f, fy = static_cast<float>(py) + 0.5f;
+                const float lx = fx - cx, ly = fy - cy;
+                float sr, sg, sb, sa;
+                if (m == DrawList::Mode::Glass) {
+                    const float d = boxDistance(lx, ly, hw, hh, radius);
+                    const float cov = clamp01(0.5f - d);
+                    if (cov <= 0.0f) return;
+                    const std::size_t o = (static_cast<std::size_t>(py) * static_cast<std::size_t>(width) + static_cast<std::size_t>(px)) * 4;
+                    sr = cr * cA + blur_[o + 0] * (1.0f - cA);
+                    sg = cg * cA + blur_[o + 1] * (1.0f - cA);
+                    sb = cb * cA + blur_[o + 2] * (1.0f - cA);
+                    sa = cov;
+                } else if (image) {
+                    const float u = q.u0 + (q.u1 - q.u0) * ((fx - q.x) / q.w), v = q.v0 + (q.v1 - q.v0) * ((fy - q.y) / q.h);
+                    const Px t = pictures ? sampleRgba(pictures, ImageAtlas::Size, u, v) : Px{};
+                    float cov = 1.0f;
+                    if (radius > 0.0f) cov = clamp01(0.5f - boxDistance(lx, ly, hw, hh, radius));
+                    const float inv = t.a > 0.0f ? 1.0f / t.a : 0.0f;   // the atlas holds premultiplied colour; blending is straight alpha
+                    sr = t.r * inv * cr; sg = t.g * inv * cg; sb = t.b * inv * cb; sa = t.a * cA * cov;
+                } else {
+                    float cov;
+                    if (constantUv) cov = constCov;
+                    else if (direct) {
+                        const int tx = std::clamp(dtx + px, 0, FontAtlas::Size - 1), ty = std::clamp(dty + py, 0, FontAtlas::Size - 1);
+                        cov = static_cast<float>(glyphs[static_cast<std::size_t>(ty) * FontAtlas::Size + static_cast<std::size_t>(tx)]) * kInv255;
+                    } else cov = coverageAt(q.u0 + (q.u1 - q.u0) * ((fx - q.x) / q.w), q.v0 + (q.v1 - q.v0) * ((fy - q.y) / q.h));
+                    if (radius != 0.0f) {
                         const float d = boxDistance(lx, ly, hw, hh, radius);
-                        const float cov = clamp01(0.5f - d);
-                        if (cov <= 0.0f) continue;
-                        const std::size_t o = (static_cast<std::size_t>(py) * static_cast<std::size_t>(width) + static_cast<std::size_t>(px)) * 4;
-                        const float ta = cA;
-                        sr = cr * ta + blur_[o + 0] * (1.0f - ta);
-                        sg = cg * ta + blur_[o + 1] * (1.0f - ta);
-                        sb = cb * ta + blur_[o + 2] * (1.0f - ta);
-                        sa = cov;
-                    } else if (image) {
-                        const float u = q.u0 + (q.u1 - q.u0) * ((fx - q.x) / q.w), v = q.v0 + (q.v1 - q.v0) * ((fy - q.y) / q.h);
-                        const Px t = pictures ? sampleRgba(pictures, ImageAtlas::Size, u, v) : Px{};
-                        float cov = 1.0f;
-                        if (radius > 0.0f) cov = clamp01(0.5f - boxDistance(lx, ly, hw, hh, radius));
-                        const float inv = t.a > 0.0f ? 1.0f / t.a : 0.0f;   // the atlas holds premultiplied colour; blending is straight alpha
-                        sr = t.r * inv * cr; sg = t.g * inv * cg; sb = t.b * inv * cb; sa = t.a * cA * cov;
-                    } else {
-                        float cov;
-                        if (constantUv) cov = coverageAt(q.u0, q.v0);
-                        else cov = coverageAt(q.u0 + (q.u1 - q.u0) * ((fx - q.x) / q.w), q.v0 + (q.v1 - q.v0) * ((fy - q.y) / q.h));
-                        if (radius != 0.0f) {
-                            const float d = boxDistance(lx, ly, hw, hh, radius);
-                            const float inside = clamp01(0.5f - d);
-                            cov *= radius > 0.0f ? inside : 1.0f - inside;
-                            if (ring) cov = std::max(cov - clamp01(0.5f - (d + ringWidth)), 0.0f);
-                        }
-                        sr = cr; sg = cg; sb = cb; sa = cA * cov;
+                        const float inside = clamp01(0.5f - d);
+                        cov *= radius > 0.0f ? inside : 1.0f - inside;
+                        if (ring) cov = std::max(cov - clamp01(0.5f - (d + ringWidth)), 0.0f);
                     }
-                    if (sa <= 0.0f) continue;
-                    float* d = &fb_[(static_cast<std::size_t>(py) * static_cast<std::size_t>(width) + static_cast<std::size_t>(px)) * 4];
-                    d[0] = sr * sa + d[0] * (1.0f - sa);
-                    d[1] = sg * sa + d[1] * (1.0f - sa);
-                    d[2] = sb * sa + d[2] * (1.0f - sa);
-                    // Erase blends the alpha towards the window's opacity; the others accumulate it like any "over" blend.
-                    d[3] = (m == DrawList::Mode::Erase ? ca * sa : sa) + d[3] * (1.0f - sa);
+                    sr = cr; sg = cg; sb = cb; sa = cA * cov;
+                }
+                if (sa > 0.0f) put(px, py, sr, sg, sb, sa);
+            };
+            for (int py = py0; py < py1; ++py) {
+                int xa = px0, xb = px0;   // [xa, xb): pixels whose coverage is exactly the flat colour's
+                if (spans) {
+                    const float ly = static_cast<float>(py) + 0.5f - cy;
+                    if (radius == 0.0f) { xa = px0; xb = px1; }
+                    else if (std::abs(ly) <= hh - rEff) {   // the straight middle band: only the left and right edge pixels need the shape
+                        xa = std::max(px0, static_cast<int>(std::ceil(cx - hw + 1.0f - 0.5f)));
+                        xb = std::min(px1, static_cast<int>(std::floor(cx + hw - 1.0f - 0.5f)) + 1);
+                        if (xb < xa) xb = xa;
+                    }
+                }
+                if (maskQuad || ringQuad) {   // draw only the edge pixels of the rows that have an empty inside
+                    const float ly = static_cast<float>(py) + 0.5f - cy;
+                    const float band = ringQuad ? hh - rEff - hollowInset : hh - rEff;       // rows this far from the top and bottom
+                    if (std::abs(ly) <= band) {
+                        const int ia = std::max(px0, static_cast<int>(std::ceil(cx - hw + hollowInset - 0.5f)));
+                        const int ib = std::min(px1, static_cast<int>(std::floor(cx + hw - hollowInset - 0.5f)) + 1);
+                        if (ib > ia) {
+                            for (int px = px0; px < ia; ++px) shade(px, py);
+                            for (int px = ib; px < px1; ++px) shade(px, py);
+                            continue;
+                        }
+                    }
+                    for (int px = px0; px < px1; ++px) shade(px, py);
+                    continue;
+                }
+                if (xb > xa) {
+                    const float sa = cA * solidCov;
+                    if (sa > 0.0f) {
+                        for (int px = px0; px < xa; ++px) shade(px, py);
+                        for (int px = xa; px < xb; ++px) put(px, py, cr, cg, cb, sa);
+                        for (int px = xb; px < px1; ++px) shade(px, py);
+                    }
+                } else {
+                    for (int px = px0; px < px1; ++px) shade(px, py);
                 }
             }
         }
@@ -202,7 +260,7 @@ void SoftRenderer::render(const DrawList& dl, const FontAtlas& font, Color clear
     if (items.size() > at) drawRun(at, items.size(), mode);
 
     out.resize(pixels * 4);
-    for (std::size_t i = 0; i < pixels * 4; ++i) out[i] = static_cast<std::uint8_t>(std::lround(clamp01(fb_[i]) * 255.0f));
+    for (std::size_t i = 0; i < pixels * 4; ++i) out[i] = static_cast<std::uint8_t>(clamp01(fb_[i]) * 255.0f + 0.5f);
 }
 
 }  // namespace darksister

@@ -69,6 +69,21 @@ void runRasterTests() {
         CHECK(f.at(20, 1)[0] > 200 && f.at(1, 20)[0] > 200);        // on the outline
         CHECK(f.at(20, 20)[0] == 0 && f.at(20, 6)[0] == 0);         // inside
     }
+    {   // a corner mask (negative radius): covers everything except the rounded box, so only the corners are painted
+        DrawList dl;
+        dl.rect(font, 0, 0, 60, 60, Color{255, 255, 255, 255});
+        dl.rect(font, 0, 0, 60, 60, Color{0, 0, 255, 255}, -14);
+        Frame f = render(dl, font, Color{0, 0, 0, 255}, false, 60, 60);
+        CHECK(near(f.at(0, 0), 0, 0, 255, 255) && near(f.at(59, 59), 0, 0, 255, 255));   // the corners were masked
+        CHECK(near(f.at(30, 30), 255, 255, 255, 255) && near(f.at(30, 1), 255, 255, 255, 255) && near(f.at(1, 30), 255, 255, 255, 255));   // the rest was not
+    }
+    {   // a large panel with an outline: the empty inside is skipped quickly but the result is the same as the exact maths
+        DrawList dl;
+        dl.ring(font, 0, 0, 200, 120, Color{255, 255, 0, 255}, 10, 2);
+        Frame f = render(dl, font, Color{0, 0, 0, 255}, false, 200, 120);
+        CHECK(f.at(100, 0)[0] > 200 && f.at(100, 119)[0] > 200 && f.at(0, 60)[0] > 200 && f.at(199, 60)[0] > 200);   // the four sides
+        CHECK(f.at(100, 60)[0] == 0 && f.at(100, 10)[0] == 0 && f.at(20, 60)[0] == 0);                               // the inside
+    }
     {   // Erase: carves the translucent frame back out around an opaque panel (colour towards the source, alpha towards the window's)
         DrawList dl;
         dl.rect(font, 0, 0, 8, 8, Color{255, 255, 255, 255});

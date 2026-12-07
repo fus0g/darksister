@@ -3,6 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.2.1] - 2026-12-07
+
+### Changed
+- The CPU renderer is about six times faster: a full 1280x800 frame of the Daemon IDE takes 47 ms instead of 278 ms (spans for the flat inside of rectangles, a direct copy for glyphs, and skipping the empty inside of corner masks and outlines). The output is unchanged: the same frame still matches the GPU to within 1/255.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added
