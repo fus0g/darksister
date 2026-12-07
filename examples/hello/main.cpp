@@ -58,6 +58,8 @@ void draw(DrawList& dl, FontAtlas& font, float s, float width, float height, con
     }
 
     y = in.bottom() + 28 * s;
+    dl.uiText(font, x, y, "English, \xD7\xA2\xD7\x91\xD7\xA8\xD7\x99\xD7\xAA, \xD8\xA7\xD9\x84\xD8\xB9\xD8\xB1\xD8\xA8\xD9\x8A\xD8\xA9, \xE0\xA4\xB9\xE0\xA4\xBF\xE0\xA4\xA8\xE0\xA5\x8D\xE0\xA4\xA6\xE0\xA5\x80, \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E: one line of text", kText);
+    y += font.uiLineHeight() + 10 * s;
     dl.text(font, x, y, "auto answer = 6 * 7;   // text on the code grid", Color::rgb(0x7fc97f));
     dl.text(font, x, y + font.lineHeight() + 4 * s, "Esc closes the window", kDim);
 }

@@ -19,7 +19,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(CMAKE_CXX_MODULE_STD ON)
 endif()
 
-project(darksister VERSION 0.3.0 DESCRIPTION "Wayland + Vulkan UI framework as C++23 modules" LANGUAGES C CXX)
+project(darksister VERSION 0.4.0 DESCRIPTION "Wayland + Vulkan UI framework as C++23 modules" LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
   message(FATAL_ERROR "darksister is Linux-only (Wayland + Vulkan).")
@@ -128,6 +128,7 @@ target_sources(darksister
     src/bidi.cpp
     src/draw.cpp
     src/font.cpp
+    src/shape.cpp
     src/icons.cpp
     src/stb_impl.cpp
     src/svg_impl.cpp
@@ -137,7 +138,7 @@ target_sources(darksister
     src/vulkan.cpp
     src/wayland.cpp)
 target_compile_features(darksister PUBLIC cxx_std_23)
-target_link_libraries(darksister PRIVATE darksister_warnings)
+target_link_libraries(darksister PRIVATE darksister_warnings darksister_harfbuzz)
 target_link_libraries(darksister PUBLIC darksister_protocols Vulkan::Vulkan
   PkgConfig::WAYLAND_CLIENT PkgConfig::WAYLAND_CURSOR PkgConfig::XKBCOMMON)
 add_dependencies(darksister darksister_shaders)

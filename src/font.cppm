@@ -24,6 +24,21 @@ struct Glyph {
     bool empty = true;                     // nothing to draw (space)
 };
 
+// One glyph of shaped text: which face of the role's font chain, the glyph id inside that face, and where its pen sits relative to the
+// start of the text (pixels; `y` is an upward-positive offset turned into screen direction: positive moves down).
+struct ShapedGlyph {
+    std::int32_t face = 0;
+    std::uint32_t id = 0;
+    float x = 0, y = 0;
+    std::uint32_t cluster = 0;   // index of the first code point of the text this glyph stands for (a ligature stands for several)
+};
+
+// Text laid out for drawing: glyphs left to right in display order (right-to-left runs already reversed), and the total advance.
+struct ShapedText {
+    std::vector<ShapedGlyph> glyphs;
+    float width = 0;
+};
+
 // Where the fonts come from. Every member is optional: an empty one means "find a suitable font on the system".
 struct FontSources {
     std::filesystem::path code;      // preferred code (monospace) font file
@@ -102,6 +117,15 @@ public:
     // Width of a UI-font string in pixels.
     float uiWidth(std::string_view s);
 
+    // Text shaping: HarfBuzz lays out `s` with kerning, ligatures, Arabic joining, Indic and other complex scripts, runs of
+    // right-to-left text are reordered by the Unicode bidirectional algorithm, and characters the font lacks come from the first
+    // system font that has them (found by name, loaded when first needed). Results are cached; the reference stays valid until the
+    // next setSizes() or until the cache is cleared (it holds a few thousand strings). `uiShapedGlyph` gives the bitmap of one glyph.
+    const ShapedText& shapeUi(std::string_view s);
+    const ShapedText& shapeTitle(std::string_view s);
+    const Glyph& uiShapedGlyph(int face, std::uint32_t id) { return glyphById(ui_, face, id); }
+    const Glyph& titleShapedGlyph(int face, std::uint32_t id) { return glyphById(title_.faces.empty() ? ui_ : title_, face, id); }
+
     // Shortens `s` with an ellipsis so it fits in `maxW` pixels.
     std::string uiEllipsize(std::string_view s, float maxW);
 
@@ -126,10 +150,18 @@ private:
         stbtt_fontinfo info{};
         float scale = 1;
         int ascent = 0, descent = 0, lineGap = 0;
+        std::shared_ptr<void> hb;   // the HarfBuzz font made from `data`, created when the face is first shaped with
+    };
+    struct StringHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view s) const { return std::hash<std::string_view>{}(s); }
     };
     struct Role {
         std::vector<std::unique_ptr<Face>> faces;
         float px = 16, lineH = 20, baseline = 15;
+        std::unordered_map<std::string, ShapedText, StringHash, std::equal_to<>> shaped;   // shaped strings at the current size
+        std::unordered_map<std::uint64_t, Glyph> byId;                                      // glyphs by (face, id) at the current size
+        std::unordered_map<std::uint32_t, int> blockFace;                                   // 128-character block -> face index (-1: none found)
     };
 
     static std::string lower(std::string s) {
@@ -164,6 +196,15 @@ private:
     void fillGlyph(Glyph& g, int px, int py, int w, int h) const;
 
     Glyph rasterize(Role& role, char32_t cp);
+    Glyph rasterizeId(Role& role, int faceId, int glyphIndex);
+    const Glyph& glyphById(Role& role, int face, std::uint32_t id);
+    // The face of `role` to draw `cp` with: `preferred` when it has the character, else the first that has it, else a system font
+    // found and loaded on demand (an arrow, an Arabic letter, a Han character); -1 when no font has it.
+    int faceFor(Role& role, char32_t cp, int preferred);
+    int fallbackFace(Role& role, char32_t cp);
+    ShapedText shape(Role& role, std::string_view s);
+    const ShapedText& shapedCached(Role& role, std::string_view s);
+    std::set<std::string> triedFonts_;   // system fonts already looked at for a missing character (found useless or already loaded)
 
     Role code_, ui_, icons_, title_;
     float cellW_ = 9;

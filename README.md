@@ -16,7 +16,8 @@ It was written for the [Daemon IDE](https://github.com/fus0g/Daemon), which draw
 | `darksister.vulkan` | `Renderer`: one instanced-quad pipeline, glyph and picture atlases, translucent window, glass (blurred) quads, device-loss recovery, PNG screenshots; falls back to the CPU renderer when Vulkan cannot start |
 | `darksister.raster` | `SoftRenderer`: draws a `DrawList` on the CPU with the same result as the Vulkan pipeline (used as the fallback when Vulkan is unusable, for tests, and for headless screenshots) |
 | `darksister.draw` | `DrawList` (rectangles, rounded rects, rings, glyphs, text on a grid or proportional, images) and `Color` |
-| `darksister.font` | `FontAtlas`: system font discovery, a code (monospace) face and a UI (proportional) face with kerning, a heading size, glyph rasterisation with stb_truetype, fallback faces, the icon font |
+| `darksister.font` | `FontAtlas`: system font discovery, a code (monospace) face and a UI (proportional) face, a heading size, glyph rasterisation with stb_truetype, the icon font, and **text shaping**: HarfBuzz (kerning, ligatures, Arabic joining, Indic and other complex scripts), mixed left-to-right and right-to-left text, and per-character font fallback from the installed fonts |
+| `darksister.bidi` | the Unicode Bidirectional Algorithm (UAX #9), passing all 91,707 cases of the official conformance test |
 | `darksister.image` | PNG, JPEG, GIF, BMP (stb_image) and SVG (NanoSVG) decoding, mip pyramids, an image atlas |
 | `darksister.icons` | Material Design Icons glyphs, and a small vector icon toolkit (rounded rects, circles, capsules, polygons, rings) for icons you draw yourself |
 | `darksister.lineedit` | `LineEdit`: the model of a one-line text field: caret, selection, word moves, clipboard, undo |
@@ -118,6 +119,16 @@ ren.setSoftwarePresenter([&](std::span<const std::uint8_t> px, int w, int h) { r
 `SoftRenderer` is the same renderer as a plain function, so tests and tools can render a `DrawList` to pixels with no window and no
 GPU (`hello --soft out.png`). On the example frame it matches the GPU's pixels to within 1/255 per channel.
 
+## Text
+
+`DrawList::uiText` and `titleText` shape what they draw: kerning and ligatures, Arabic and Hebrew (right to left, and mixed with
+English in one line), Devanagari and other Indic scripts, and characters the chosen font lacks are taken from an installed font that
+has them (found by file name, loaded the first time they are needed; no fontconfig). Shaped strings are cached, so drawing the same label
+every frame costs a lookup. `FontAtlas::shapeUi` gives the glyphs and their clusters if you need to lay text out yourself.
+
+The code font (`DrawList::text`) stays on a fixed character grid on purpose, as an editor needs: one cell per code point, with
+the same font fallback for missing characters, but no shaping.
+
 ## The icon font
 
 `darksister.icons` can draw Material Design Icons (`mdi::Cog`, ... code points; any other code point works too). The font
@@ -130,6 +141,8 @@ and in any folder you list in `FontSources::iconDirs`. Programs that are install
 - Linux and Wayland only for now. There is no X11 backend yet. (Without a usable Vulkan driver it draws on the CPU.)
 - The C++23 module toolchain is young: use a recent GCC and CMake. Installed C++ module packages are fragile across compilers and
   flags, so darksister is consumed from source (FetchContent or `add_subdirectory`); there is no `install(EXPORT)` package.
+- Text shaping covers UI text; a text field's caret and selection follow code points, which is right for left-to-right text but not yet
+  for editing right-to-left text. Colour emoji fonts are not drawn (stb_truetype renders outlines only).
 - It is a rendering and windowing layer, not a widget set: layout, focus, buttons, lists and so on are yours to build
   (`LineEdit` is the one editing model it ships).
 

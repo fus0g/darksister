@@ -8,12 +8,14 @@ void runUtilTests();
 void runUiTests();
 void runRasterTests();
 void runBidiTests();
+void runShapeTests();
 
 int main() {
     runUtilTests();
     runUiTests();
     runRasterTests();
     runBidiTests();
+    runShapeTests();
     if (failures == 0) std::println("all tests passed");
     return failures == 0 ? 0 : 1;
 }

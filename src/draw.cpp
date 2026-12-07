@@ -22,31 +22,23 @@ float DrawList::text(FontAtlas& font, float x, float y, std::string_view s, Colo
 
 float DrawList::titleText(FontAtlas& font, float x, float y, std::string_view s, Color c) {
     const float base = std::round(y) + font.titleBaseline();
-    for (std::size_t i = 0; i < s.size();) {
-        char32_t cp = decodeUtf8(s, i);
-        if (cp < 0x20 || cp == 0x7f) continue;
-        const Glyph& g = font.titleGlyph(cp);
-        glyph(g, x, base, c);
-        x += g.advance;
-    }
-    return x;
+    const ShapedText& st = font.shapeTitle(s);
+    for (const ShapedGlyph& g : st.glyphs) glyph(font.titleShapedGlyph(g.face, g.id), x + g.x, base + g.y, c);
+    return x + st.width;
 }
 
 float DrawList::uiText(FontAtlas& font, float x, float y, std::string_view s, Color c,
              float maxX) {
     const float base = std::round(y) + font.uiBaseline();
-    const Glyph* prev = nullptr;
-    for (std::size_t i = 0; i < s.size();) {
-        char32_t cp = decodeUtf8(s, i);
-        if (cp < 0x20 || cp == 0x7f) continue;
-        const Glyph& g = font.uiGlyph(cp);
-        if (prev) x += font.uiKern(*prev, g);
-        if (x + g.advance > maxX + 0.5f) break;
-        glyph(g, x, base, c);
-        x += g.advance;
-        prev = &g;
+    const ShapedText& st = font.shapeUi(s);
+    float end = 0;   // the pen position after the last glyph drawn
+    for (const ShapedGlyph& g : st.glyphs) {
+        const Glyph& gl = font.uiShapedGlyph(g.face, g.id);
+        if (x + g.x + gl.advance > maxX + 0.5f) return x + end;
+        glyph(gl, x + g.x, base + g.y, c);
+        end = g.x + gl.advance;
     }
-    return x;
+    return x + st.width;
 }
 
 }  // namespace darksister

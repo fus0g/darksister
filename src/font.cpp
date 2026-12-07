@@ -77,6 +77,7 @@ void FontAtlas::setSizes(float codePx, float uiPx) {
     configure(code_, codePx, true);
     configure(ui_, uiPx, false);
     if (!title_.faces.empty()) configure(title_, uiPx * 1.85f, false);
+    for (Role* r : {&code_, &ui_, &icons_, &title_}) { r->shaped.clear(); r->byId.clear(); }
     titleCache_.clear();
     cache_.clear();
     uiCache_.clear();
@@ -122,44 +123,22 @@ const Glyph& FontAtlas::icon(char32_t cp, int px) {
     return images_.emplace(key, g).first->second;
 }
 
-float FontAtlas::titleWidth(std::string_view s) {
-    float w = 0;
-    for (std::size_t i = 0; i < s.size();) {
-        const char32_t cp = decodeUtf8(s, i);
-        if (cp < 0x20 || cp == 0x7f) continue;
-        w += titleGlyph(cp).advance;
-    }
-    return w;
-}
+float FontAtlas::titleWidth(std::string_view s) { return shapeTitle(s).width; }
 
-float FontAtlas::uiWidth(std::string_view s) {
-    float w = 0;
-    const Glyph* prev = nullptr;
-    for (std::size_t i = 0; i < s.size();) {
-        char32_t cp = decodeUtf8(s, i);
-        if (cp < 0x20 || cp == 0x7f) continue;
-        const Glyph& g = uiGlyph(cp);
-        if (prev) w += uiKern(*prev, g);
-        w += g.advance;
-        prev = &g;
-    }
-    return w;
-}
+float FontAtlas::uiWidth(std::string_view s) { return shapeUi(s).width; }
 
 std::string FontAtlas::uiEllipsize(std::string_view s, float maxW) {
     if (uiWidth(s) <= maxW) return std::string(s);
     const float dots = uiWidth("\xE2\x80\xA6");
-    std::string out;
-    float w = 0;
-    for (std::size_t i = 0; i < s.size();) {
-        std::size_t start = i;
-        char32_t cp = decodeUtf8(s, i);
-        float a = uiGlyph(cp).advance;
-        if (w + a + dots > maxW) break;
-        w += a;
-        out.append(s.substr(start, i - start));
+    // the longest prefix, cut at a character boundary, that fits with the ellipsis (binary search: the width only grows with the prefix)
+    std::vector<std::size_t> cuts;
+    for (std::size_t i = 0; i < s.size();) { decodeUtf8(s, i); cuts.push_back(i); }
+    std::size_t lo = 0, hi = cuts.size();   // the answer is the number of characters kept, in [lo, hi)
+    while (lo < hi) {
+        const std::size_t mid = (lo + hi + 1) / 2;
+        if (uiWidth(s.substr(0, cuts[mid - 1])) + dots <= maxW) lo = mid; else hi = mid - 1;
     }
-    return out + "\xE2\x80\xA6";
+    return std::string(s.substr(0, lo == 0 ? 0 : cuts[lo - 1])) + "\xE2\x80\xA6";
 }
 
 const Glyph& FontAtlas::image(std::uint64_t key, int w, int h, const std::function<void(std::uint8_t*)>& render) {
@@ -184,7 +163,7 @@ void FontAtlas::scan(const fs::path& root, std::vector<fs::path>& out) {
          it != end; it.increment(ec)) {
         if (ec) break;
         auto ext = lower(it->path().extension().string());
-        if (ext == ".ttf" || ext == ".otf") out.push_back(it->path());
+        if (ext == ".ttf" || ext == ".otf" || ext == ".ttc") out.push_back(it->path());
     }
 }
 
@@ -273,14 +252,14 @@ void FontAtlas::fillGlyph(Glyph& g, int px, int py, int w, int h) const {
 }
 
 Glyph FontAtlas::rasterize(Role& role, char32_t cp) {
-    Face* face = nullptr;
-    int idx = 0, faceId = -1;
-    for (std::size_t i = 0; i < role.faces.size(); ++i) {
-        idx = stbtt_FindGlyphIndex(&role.faces[i]->info, static_cast<int>(cp));
-        if (idx != 0) { face = role.faces[i].get(); faceId = static_cast<int>(i); break; }
-    }
-    if (!face) { face = role.faces.front().get(); idx = 0; faceId = 0; }
+    const int faceId = faceFor(role, cp, -1);
+    if (faceId < 0) return rasterizeId(role, 0, 0);   // nobody has it: the first face's "missing" glyph
+    return rasterizeId(role, faceId, stbtt_FindGlyphIndex(&role.faces[static_cast<std::size_t>(faceId)]->info, static_cast<int>(cp)));
+}
 
+Glyph FontAtlas::rasterizeId(Role& role, int faceId, int idx) {
+    if (faceId < 0 || faceId >= static_cast<int>(role.faces.size())) { faceId = 0; idx = 0; }
+    Face* face = role.faces[static_cast<std::size_t>(faceId)].get();
     Glyph g;
     g.index = idx;
     g.face = faceId;
@@ -312,6 +291,94 @@ Glyph FontAtlas::rasterize(Role& role, char32_t cp) {
     g.x = static_cast<float>(x0);
     g.y = static_cast<float>(y0);
     return g;
+}
+
+const Glyph& FontAtlas::glyphById(Role& role, int face, std::uint32_t id) {
+    const std::uint64_t key = (static_cast<std::uint64_t>(static_cast<std::uint32_t>(face)) << 32) | id;
+    if (auto it = role.byId.find(key); it != role.byId.end()) return it->second;
+    return role.byId.emplace(key, rasterizeId(role, face, static_cast<int>(id))).first->second;
+}
+
+namespace {
+
+// File name hints for the fonts that hold a script, by the first character that needs one.
+std::vector<std::string_view> scriptHints(char32_t cp) {
+    struct Block { char32_t lo, hi; std::initializer_list<std::string_view> names; };
+    static const Block blocks[] = {
+        {0x0530, 0x058F, {"armenian"}}, {0x0590, 0x05FF, {"hebrew"}}, {0x0600, 0x077F, {"arabic", "naskh", "kufi"}},
+        {0x08A0, 0x08FF, {"arabic", "naskh"}}, {0xFB50, 0xFDFF, {"arabic", "naskh"}}, {0xFE70, 0xFEFF, {"arabic", "naskh"}},
+        {0x0900, 0x097F, {"devanagari"}}, {0x0980, 0x09FF, {"bengali"}}, {0x0A00, 0x0A7F, {"gurmukhi"}}, {0x0A80, 0x0AFF, {"gujarati"}},
+        {0x0B00, 0x0B7F, {"oriya"}}, {0x0B80, 0x0BFF, {"tamil"}}, {0x0C00, 0x0C7F, {"telugu"}}, {0x0C80, 0x0CFF, {"kannada"}},
+        {0x0D00, 0x0D7F, {"malayalam"}}, {0x0D80, 0x0DFF, {"sinhala"}}, {0x0E00, 0x0E7F, {"thai"}}, {0x0E80, 0x0EFF, {"lao"}},
+        {0x0F00, 0x0FFF, {"tibetan"}}, {0x1000, 0x109F, {"myanmar"}}, {0x10A0, 0x10FF, {"georgian"}}, {0x1200, 0x139F, {"ethiopic"}},
+        {0x1780, 0x17FF, {"khmer"}}, {0x2E80, 0xA4CF, {"cjk", "droidsansfallback", "unifont"}}, {0xAC00, 0xD7FF, {"cjk", "hangul", "droidsansfallback"}},
+        {0xF900, 0xFAFF, {"cjk"}}, {0xFF00, 0xFFEF, {"cjk", "droidsansfallback"}}, {0x20000, 0x2FFFF, {"cjk"}},
+    };
+    std::vector<std::string_view> out;
+    for (const Block& b : blocks) if (cp >= b.lo && cp <= b.hi) out.insert(out.end(), b.names.begin(), b.names.end());
+    return out;
+}
+
+}  // namespace
+
+int FontAtlas::faceFor(Role& role, char32_t cp, int preferred) {
+    auto has = [&](int i) { return stbtt_FindGlyphIndex(&role.faces[static_cast<std::size_t>(i)]->info, static_cast<int>(cp)) != 0; };
+    if (preferred >= 0 && preferred < static_cast<int>(role.faces.size()) && has(preferred)) return preferred;
+    for (int i = 0; i < static_cast<int>(role.faces.size()); ++i) if (has(i)) return i;
+    return fallbackFace(role, cp);
+}
+
+int FontAtlas::fallbackFace(Role& role, char32_t cp) {
+    if (cp < 0x80 || role.faces.empty()) return -1;
+    const std::uint32_t block = static_cast<std::uint32_t>(cp) >> 7;
+    auto covers = [&](int i) { return stbtt_FindGlyphIndex(&role.faces[static_cast<std::size_t>(i)]->info, static_cast<int>(cp)) != 0; };
+    if (auto it = role.blockFace.find(block); it != role.blockFace.end()) {
+        if (it->second >= 0 && covers(it->second)) return it->second;
+        if (it->second < 0) return -1;   // nothing on this machine covers this block
+    }
+    // Candidates by how likely they are to hold the character: a file named for the script, then the broad "Noto Sans" and
+    // "DejaVu" families, then the symbol fonts. Each file is read at most once, and only a handful per call.
+    const auto hints = scriptHints(cp);
+    struct Cand { int score; const fs::path* path; };
+    std::vector<Cand> cands;
+    for (const fs::path& p : system_) {
+        const std::string name = lower(p.filename().string());
+        if (triedFonts_.contains(p.string() + "#" + std::to_string(block))) continue;   // already tried for this block of characters
+        int score = 9;
+        for (std::string_view h : hints) if (name.find(h) != std::string::npos) { score = 0; break; }
+        if (score == 9) {
+            if (name.find("notosans-regular") != std::string::npos || name.find("notosans[") != std::string::npos) score = 1;
+            else if (name.find("dejavusans.ttf") != std::string::npos || name.find("freesans") != std::string::npos || name.find("unifont") != std::string::npos) score = 2;
+            else if (name.find("symbols") != std::string::npos || name.find("symbola") != std::string::npos) score = 3;
+            else if (name.find("noto") != std::string::npos && name.find("mono") == std::string::npos && name.find("serif") == std::string::npos) score = 4;
+            else continue;   // unrelated fonts are not worth reading
+        }
+        // within a group, the plain weight first: a bold, italic or condensed file is a poor stand-in for ordinary text
+        for (std::string_view w : {"bold", "italic", "oblique", "black", "thin", "light", "condensed", "semibold", "display", "extra"})
+            if (name.find(w) != std::string::npos) { score += 5; break; }
+        cands.push_back({score, &p});
+    }
+    std::ranges::stable_sort(cands, {}, &Cand::score);
+    int tries = 0;
+    for (const Cand& c : cands) {
+        if (++tries > 12) break;
+        triedFonts_.insert(c.path->string() + "#" + std::to_string(block));
+        auto data = readFile(*c.path);
+        if (!data) continue;
+        auto face = std::make_unique<Face>();
+        face->data.assign(data->begin(), data->end());
+        auto* bytes = reinterpret_cast<const unsigned char*>(face->data.data());
+        const int off = stbtt_GetFontOffsetForIndex(bytes, 0);
+        if (off < 0 || !stbtt_InitFont(&face->info, bytes, off)) continue;
+        if (stbtt_FindGlyphIndex(&face->info, static_cast<int>(cp)) == 0) continue;   // not this one (the file is dropped)
+        face->scale = stbtt_ScaleForMappingEmToPixels(&face->info, role.px);
+        stbtt_GetFontVMetrics(&face->info, &face->ascent, &face->descent, &face->lineGap);
+        role.faces.push_back(std::move(face));
+        role.blockFace[block] = static_cast<int>(role.faces.size()) - 1;
+        return role.blockFace[block];
+    }
+    if (tries <= 12) role.blockFace[block] = -1;   // every candidate was tried: stop looking for this block
+    return -1;
 }
 
 }  // namespace darksister
