@@ -3,7 +3,7 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
-## [Unreleased]
+## [0.6.0] - 2026-12-07
 
 ### Added
 - X11 support: `Window` opens an X11 window when no Wayland compositor answers (or `WindowConfig::backend` says so), with the same callbacks and coordinates: keyboard (core mapping, Caps Lock, AltGr, keypad, server auto-repeat folded into `repeat`), pointer and wheel, focus, resize, maximize / fullscreen / minimize, move and resize by the window manager, title and icon, cursors, the CLIPBOARD selection both ways, `Xft.dpi` scaling, and `presentPixels` with a cached frame that answers Expose. X11 is CPU-rendered (Vulkan on X11 needs libxcb), opaque, and `Window::supportsAlpha()` says so; pass it to `Renderer::setSoftwarePresenter`. `darksister.x11window` is the backend. The window tests run with `DARKSISTER_TEST_WINDOWS=1`.
