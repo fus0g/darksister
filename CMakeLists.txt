@@ -125,6 +125,7 @@ target_sources(darksister
     src/util.cppm
     src/vulkan.cppm
     src/compose.cppm
+    src/layout.cppm
     src/x11.cppm
     src/x11window.cppm
     src/wayland.cppm
@@ -142,6 +143,7 @@ target_sources(darksister
     src/util.cpp
     src/vulkan.cpp
     src/compose.cpp
+    src/layout.cpp
     src/x11.cpp
     src/x11window.cpp
     src/wayland.cpp)
