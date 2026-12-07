@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+// hello - the smallest useful darksister program: a window, a few shapes and some text, and a text field you can type into.
+//
+//   ./hello                      opens the window (Esc closes it)
+//   ./hello --screenshot out.png renders one frame to a PNG and exits
+//
+// It imports only darksister: no other part of any application.
+import std;
+import darksister.draw;
+import darksister.font;
+import darksister.geometry;
+import darksister.icons;
+import darksister.input;
+import darksister.lineedit;
+import darksister.vulkan;
+import darksister.wayland;
+
+using namespace darksister;
+
+namespace {
+
+constexpr Color kBackground = Color::rgb(0x0b0c10);
+constexpr Color kCard = Color::rgb(0x15171d);
+constexpr Color kText = Color::rgb(0xd6d9e0);
+constexpr Color kDim = Color::rgb(0x8a8e98);
+constexpr Color kAccent = Color::rgb(0x5aa7ff);
+
+// Everything on screen, in logical pixels; the renderer works in physical ones, so each length is multiplied by `s`.
+void draw(DrawList& dl, FontAtlas& font, float s, float width, float height, const LineEdit& field, bool caretOn) {
+    dl.clear();
+    const float pad = 32 * s;
+    const Rect card{pad, pad, width - 2 * pad, height - 2 * pad};
+    dl.rect(font, card.x, card.y, card.w, card.h, kCard, 14 * s);
+    dl.ring(font, card.x, card.y, card.w, card.h, Color::rgb(0xffffff, 34), 14 * s, std::max(1.0f, std::round(s)));
+
+    float x = card.x + 28 * s, y = card.y + 24 * s;
+    Icons::glyph(dl, font, x, y + 2 * s, static_cast<int>(std::round(26 * s)), mdi::Cog, kAccent);
+    dl.titleText(font, x + 40 * s, y, "darksister", kText);
+    y += font.uiLineHeight() * 1.85f + 12 * s;
+    dl.uiText(font, x, y, "A Wayland window and a Vulkan renderer as C++23 modules.", kDim);
+    y += font.uiLineHeight() + 28 * s;
+
+    dl.uiText(font, x, y, "Type here", kDim);
+    y += font.uiLineHeight() + 8 * s;
+    const Rect in{x, y, card.w - 56 * s, std::round(38 * s)};
+    dl.rect(font, in.x, in.y, in.w, in.h, Color::rgb(0xffffff, 34), 8 * s);
+    dl.rect(font, in.x + 1, in.y + 1, in.w - 2, in.h - 2, Color::rgb(0x0b0c10), 7 * s);
+    const float tx = in.x + 12 * s, ty = in.y + (in.h - font.uiLineHeight()) / 2;
+    dl.uiText(font, tx, ty, field.text, kText);
+    if (caretOn) {
+        const float cx = tx + font.uiWidth(std::string_view(field.text).substr(0, field.cur));
+        dl.rect(font, std::round(cx), ty, std::max(2.0f, std::round(1.5f * s)), font.uiLineHeight(), kAccent);
+    }
+
+    y = in.bottom() + 28 * s;
+    dl.text(font, x, y, "auto answer = 6 * 7;   // text on the code grid", Color::rgb(0x7fc97f));
+    dl.text(font, x, y + font.lineHeight() + 4 * s, "Esc closes the window", kDim);
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::string screenshot;
+    for (int i = 1; i < argc; ++i)
+        if (std::string_view(argv[i]) == "--screenshot" && i + 1 < argc) screenshot = argv[++i];
+
+    FontAtlas font;
+    if (auto r = font.load(); !r) { std::println(std::cerr, "hello: {}", r.error()); return 1; }
+
+    Window win;
+    LineEdit field;
+    field.set("Hello, Wayland");
+    bool running = true, dirty = true;
+    int scale = 1;
+    float width = 900, height = 560;
+
+    win.onResize = [&](int w, int h, int s) {
+        width = static_cast<float>(w);
+        height = static_cast<float>(h);
+        if (s != scale) { scale = s; font.setSizes(15.0f * static_cast<float>(s), 14.0f * static_cast<float>(s)); }
+        dirty = true;
+    };
+    win.onKey = [&](const KeyEvent& k) {
+        if (k.key == Key::Escape) { running = false; return; }
+        field.key(k, [&] { return win.clipboard(); }, [&](const std::string& t) { win.setClipboard(t); });
+        if (!k.text.empty() && !k.ctrl && !k.alt) field.insert(k.text);
+        dirty = true;
+    };
+    win.onClose = [&] { running = false; };
+
+    if (auto r = win.create("darksister - hello", 900, 560, {.appId = "darksister-hello"}); !r) {
+        std::println(std::cerr, "hello: {}", r.error());
+        return 1;
+    }
+    scale = win.scale();
+    width = static_cast<float>(win.width());
+    height = static_cast<float>(win.height());
+    font.setSizes(15.0f * static_cast<float>(scale), 14.0f * static_cast<float>(scale));
+
+    Renderer ren;
+    if (auto r = ren.init(win.display(), win.surface()); !r) { std::println(std::cerr, "hello: {}", r.error()); return 1; }
+    ren.setExtent(static_cast<std::uint32_t>(width * static_cast<float>(scale)), static_cast<std::uint32_t>(height * static_cast<float>(scale)));
+    std::println("Vulkan device: {}   scale: {}x", ren.deviceName(), scale);
+
+    DrawList dl;
+    bool shotRequested = false;
+    int frames = 0;
+    auto lastBlink = std::chrono::steady_clock::now();
+    bool caretOn = true;
+    while (running && win.pump(dirty ? 0 : 250)) {
+        const auto now = std::chrono::steady_clock::now();
+        if (screenshot.empty() && now - lastBlink > std::chrono::milliseconds(530)) { caretOn = !caretOn; lastBlink = now; dirty = true; }
+        if (!dirty || !win.configured()) continue;
+        ren.setExtent(static_cast<std::uint32_t>(width * static_cast<float>(scale)), static_cast<std::uint32_t>(height * static_cast<float>(scale)));
+        draw(dl, font, static_cast<float>(scale), width * static_cast<float>(scale), height * static_cast<float>(scale), field, caretOn);
+        if (ren.render(dl, font, kBackground) == RenderStatus::Presented) ++frames;
+        if (screenshot.empty()) { dirty = false; continue; }
+        // Screenshot mode: let a few frames settle, ask for one capture, and leave when it has been written.
+        if (frames >= 3 && !shotRequested) { shotRequested = true; ren.requestScreenshot(screenshot); }
+        else if (shotRequested && ren.screenshotDone()) running = false;
+    }
+    return 0;
+}
