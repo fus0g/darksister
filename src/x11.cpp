@@ -412,11 +412,14 @@ void Connection::createWindow(Id window, const WindowParams& p) {
     if (p.backPixel) { valueMask |= 1u << 1; put32(values, p.backPixel); }
     if (p.overrideRedirect) { valueMask |= 1u << 9; put32(values, 1); }
     if (p.eventMask) { valueMask |= 1u << 11; put32(values, p.eventMask); }
+    if (p.borderPixel) { valueMask |= 1u << 3; put32(values, 0); }
     if (p.colormap) { valueMask |= 1u << 13; put32(values, p.colormap); }
     put32(b, valueMask);
     b.insert(b.end(), values.begin(), values.end());
     send(1, p.depth, b);
 }
+
+void Connection::createColormap(Id colormap, Id window, Id visual) { Bytes b; put32(b, colormap); put32(b, window); put32(b, visual); send(78, 0, b); }
 
 void Connection::changeWindowAttributes(Id window, std::uint32_t eventMask) {
     Bytes b; put32(b, window); put32(b, 1u << 11); put32(b, eventMask);

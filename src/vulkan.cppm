@@ -83,6 +83,10 @@ public:
 
     // `wlDisplay` / `wlSurface` are the wl_display* and wl_surface* of the window.
     std::expected<void, std::string> init(void* wlDisplay, void* wlSurface);
+    // The same for an X11 window (its id, from X11Window::windowId()). The Vulkan driver needs an xcb connection for the window;
+    // it is opened here with libxcb, loaded at run time (dlopen), so nothing links against it: when libxcb or the driver's X11
+    // support is missing the CPU renderer takes over, like on any other Vulkan failure.
+    std::expected<void, std::string> initX11(std::uint32_t window);
 
     // Size of the drawable in physical pixels.
     void setExtent(std::uint32_t w, std::uint32_t h) {
@@ -129,6 +133,10 @@ private:
         ci.surface = surface;
         check(vkCreateWaylandSurfaceKHR(instance_, &ci, nullptr, &surface_), "vkCreateWaylandSurfaceKHR");
     }
+
+    void createXcbSurface();
+    std::expected<void, std::string> initGpu();
+    void closeXcb();
 
     void pickDevice();
 
@@ -188,6 +196,10 @@ private:
 
     wl_display* display_ = nullptr;
     wl_surface* wlSurface_ = nullptr;
+    std::uint32_t xWindow_ = 0;   // non-zero: presenting to this X11 window
+    void* xcbLib_ = nullptr;      // dlopen handle of libxcb
+    void* xcbConn_ = nullptr;     // xcb_connection_t*
+    void (*xcbDisconnect_)(void*) = nullptr;
     bool needInit_ = false;
     int testFrames_ = 0;
     bool stalled_ = false;

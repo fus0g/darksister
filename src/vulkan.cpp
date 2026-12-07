@@ -4,6 +4,7 @@ module;
 #define VK_USE_PLATFORM_WAYLAND_KHR
 #include <vulkan/vulkan.h>
 #include <wayland-client.h>
+#include <dlfcn.h>
 module darksister.vulkan;
 import std;
 import darksister.util;
@@ -48,12 +49,55 @@ std::expected<void, std::string> Renderer::initSoft() {
 
 std::expected<void, std::string> Renderer::init(void* wlDisplay, void* wlSurface) {
         soft_ = false;
-        if (cfg_.software == SoftwareMode::Always || !wlDisplay || !wlSurface) return initSoft();   // (no Wayland handles: X11 has no GPU path here)
+        xWindow_ = 0;
+        if (cfg_.software == SoftwareMode::Always || !wlDisplay || !wlSurface) return initSoft();   // (no Wayland handles: the CPU renderer)
+        display_ = static_cast<wl_display*>(wlDisplay);
+        wlSurface_ = static_cast<wl_surface*>(wlSurface);
+        return initGpu();
+    }
+
+std::expected<void, std::string> Renderer::initX11(std::uint32_t window) {
+        soft_ = false;
+        display_ = nullptr; wlSurface_ = nullptr;
+        xWindow_ = window;
+        if (cfg_.software == SoftwareMode::Always || !window) return initSoft();
+        return initGpu();
+    }
+
+void Renderer::closeXcb() {
+        if (xcbConn_ && xcbDisconnect_) xcbDisconnect_(xcbConn_);
+        if (xcbLib_) dlclose(xcbLib_);
+        xcbConn_ = nullptr; xcbLib_ = nullptr; xcbDisconnect_ = nullptr;
+    }
+
+// Vulkan's X11 entry point wants xcb_connection_t* and the window id. The window may belong to another connection (ids are
+// global on the server), so a second, private connection serves the driver. VkXcbSurfaceCreateInfoKHR is declared here by hand so
+// that building darksister needs no xcb headers.
+void Renderer::createXcbSurface() {
+        xcbLib_ = dlopen("libxcb.so.1", RTLD_NOW | RTLD_LOCAL);
+        if (!xcbLib_) throw VkFailure("libxcb.so.1 is not installed (needed for Vulkan on X11)");
+        using Connect = void* (*)(const char*, int*);
+        using HasError = int (*)(void*);
+        auto connect = reinterpret_cast<Connect>(dlsym(xcbLib_, "xcb_connect"));
+        auto hasError = reinterpret_cast<HasError>(dlsym(xcbLib_, "xcb_connection_has_error"));
+        xcbDisconnect_ = reinterpret_cast<void (*)(void*)>(dlsym(xcbLib_, "xcb_disconnect"));
+        if (!connect || !hasError || !xcbDisconnect_) throw VkFailure("libxcb.so.1 lacks the connection functions");
+        int screen = 0;
+        xcbConn_ = connect(nullptr, &screen);   // $DISPLAY, like the window itself
+        if (!xcbConn_ || hasError(xcbConn_)) throw VkFailure("xcb could not connect to the X server");
+        struct XcbSurfaceInfo {
+            VkStructureType sType; const void* pNext; VkFlags flags; void* connection; std::uint32_t window;
+        } ci{static_cast<VkStructureType>(1000005000), nullptr, 0, xcbConn_, xWindow_};   // VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR
+        using Create = VkResult (*)(VkInstance, const XcbSurfaceInfo*, const VkAllocationCallbacks*, VkSurfaceKHR*);
+        auto create = reinterpret_cast<Create>(vkGetInstanceProcAddr(instance_, "vkCreateXcbSurfaceKHR"));
+        if (!create) throw VkFailure("the Vulkan driver has no VK_KHR_xcb_surface");
+        check(create(instance_, &ci, nullptr, &surface_), "vkCreateXcbSurfaceKHR");
+    }
+
+std::expected<void, std::string> Renderer::initGpu() {
         try {
-            display_ = static_cast<wl_display*>(wlDisplay);
-            wlSurface_ = static_cast<wl_surface*>(wlSurface);
             createInstance();
-            createSurface(wlSurface_);
+            if (xWindow_) createXcbSurface(); else createSurface(wlSurface_);
             pickDevice();
             createDevice();
             createAtlas();
@@ -148,7 +192,7 @@ bool Renderer::rebuild() {
         destroy();
         needInit_ = true;
         nextRebuild_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
-        auto r = init(display_, wlSurface_);
+        auto r = xWindow_ ? initX11(xWindow_) : init(display_, wlSurface_);
         if (!r) { logMessage(std::format("renderer rebuild failed: {}", r.error())); destroy(); return false; }
         reqW_ = w; reqH_ = h; swapDirty_ = true;
         needInit_ = false;
@@ -179,7 +223,7 @@ void Renderer::createInstance() {
         app.pApplicationName = cfg_.appName.c_str();
         app.apiVersion = VK_API_VERSION_1_3;
 
-        std::vector<const char*> exts{VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
+        std::vector<const char*> exts{VK_KHR_SURFACE_EXTENSION_NAME, xWindow_ ? "VK_KHR_xcb_surface" : VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME};
         std::vector<const char*> layers;
         if (cfg_.validation) layers.push_back("VK_LAYER_KHRONOS_validation");
 
@@ -189,7 +233,7 @@ void Renderer::createInstance() {
         ci.ppEnabledExtensionNames = exts.data();
         ci.enabledLayerCount = static_cast<std::uint32_t>(layers.size());
         ci.ppEnabledLayerNames = layers.data();
-        check(vkCreateInstance(&ci, nullptr, &instance_), "vkCreateInstance (is a Vulkan 1.3 driver with Wayland support installed?)");
+        check(vkCreateInstance(&ci, nullptr, &instance_), "vkCreateInstance (is a Vulkan 1.3 driver with Wayland / X11 support installed?)");
     }
 
 void Renderer::pickDevice() {
@@ -251,7 +295,7 @@ void Renderer::pickDevice() {
             }
         }
         if (phys_ == VK_NULL_HANDLE)
-            throw VkFailure("no Vulkan 1.3 device with dynamic rendering + Wayland presentation found");
+            throw VkFailure("no Vulkan 1.3 device with dynamic rendering + window presentation found");
         vkGetPhysicalDeviceMemoryProperties(phys_, &memProps_);
     }
 
@@ -1047,6 +1091,7 @@ void Renderer::destroy() {
             if (surface_) vkDestroySurfaceKHR(instance_, surface_, nullptr);
             vkDestroyInstance(instance_, nullptr);
         }
+        closeXcb();
         device_ = VK_NULL_HANDLE;
         instance_ = VK_NULL_HANDLE;
         surface_ = VK_NULL_HANDLE; phys_ = VK_NULL_HANDLE; queue_ = VK_NULL_HANDLE;

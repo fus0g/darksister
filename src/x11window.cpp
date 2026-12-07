@@ -40,17 +40,39 @@ float xftScale(x11::Connection& c) {
 }  // namespace
 
 std::expected<std::unique_ptr<X11Window>, std::string> X11Window::open(WindowCallbacks& callbacks, std::string_view title, int width, int height,
-                                                                        std::string_view appId, float forceScale) {
+                                                                        std::string_view appId, float forceScale, bool allowAlpha) {
     auto c = x11::Connection::open();
     if (!c) return std::unexpected(c.error());
     std::unique_ptr<X11Window> w(new X11Window(callbacks, std::move(*c)));
     x11::Connection& conn = w->conn_;
     const x11::Screen& sc = conn.screen();
-    if (sc.rootDepth != 24) return std::unexpected(std::format("the X screen has depth {}: only 24 bit colour is supported", sc.rootDepth));
-    const auto fmt = std::ranges::find_if(conn.setup().formats, [](const x11::PixmapFormat& f) { return f.depth == 24; });
-    if (fmt == conn.setup().formats.end() || fmt->bitsPerPixel != 32 || conn.setup().imageByteOrder != 0)
-        return std::unexpected("the X server's pixel format is not supported (need 32 bits per pixel, least significant byte first)");
+    auto format32 = [&](int depth) {
+        const auto f = std::ranges::find_if(conn.setup().formats, [&](const x11::PixmapFormat& p) { return p.depth == depth; });
+        return f != conn.setup().formats.end() && f->bitsPerPixel == 32 && conn.setup().imageByteOrder == 0;
+    };
+    if (sc.rootDepth != 24 && sc.rootDepth != 30 && sc.rootDepth != 32)
+        return std::unexpected(std::format("the X screen has depth {}: only 24 bit colour (and 30 / 32 bit) is supported", sc.rootDepth));
+    // The window's own depth is always 24 or 32 whatever the screen runs at: a 30 bit (10 bit per channel) screen still offers
+    // 24 bit visuals, and the window's contents are converted by the server.
+    x11::Id visual = 0;
+    for (const x11::Depth& d : sc.depths)
+        for (const x11::Visual& v : d.visuals)
+            if (d.depth == 24 && v.cls == 4 && v.redMask == 0xFF0000 && v.greenMask == 0xFF00 && v.blueMask == 0xFF && !visual) visual = v.id;
+    if (!visual || !format32(24)) return std::unexpected("the X server offers no 24 bit TrueColor visual in a 32 bits per pixel format (least significant byte first)");
     w->depth_ = 24;
+    // A translucent window needs a 32 bit visual with alpha and a compositing manager to blend it (_NET_WM_CM_S<screen> has an owner).
+    x11::Id argbVisual = 0;
+    if (allowAlpha && format32(32)) {
+        for (const x11::Depth& d : sc.depths)
+            for (const x11::Visual& v : d.visuals)
+                if (d.depth == 32 && v.cls == 4 && v.redMask == 0xFF0000 && v.greenMask == 0xFF00 && v.blueMask == 0xFF && !argbVisual) argbVisual = v.id;
+        if (argbVisual) {
+            const auto cm = conn.internAtom("_NET_WM_CM_S0", true);
+            bool composited = false;
+            if (cm && *cm) { const auto owner = conn.selectionOwner(*cm); composited = owner && *owner != 0; }
+            if (!composited) argbVisual = 0;
+        }
+    }
     w->atoms_ = std::make_unique<Atoms>();
     Atoms& a = *w->atoms_;
     auto atom = [&](const char* n) { return conn.internAtom(n).value_or(0); };
@@ -70,6 +92,18 @@ std::expected<std::unique_ptr<X11Window>, std::string> X11Window::open(WindowCal
     w->win_ = conn.newId();
     x11::WindowParams wp;
     wp.width = static_cast<std::uint16_t>(w->physW_); wp.height = static_cast<std::uint16_t>(w->physH_);
+    wp.visual = visual;
+    wp.depth = 24;
+    if (argbVisual) {   // translucent: its own colormap, a zero border pixel (the depth differs from the root's) and background pixel
+        w->argb_ = true; w->depth_ = 32;
+        wp.visual = argbVisual; wp.depth = 32; wp.borderPixel = true;
+        wp.colormap = conn.newId();
+        conn.createColormap(wp.colormap, sc.root, argbVisual);
+    } else if (visual != sc.rootVisual) {
+        wp.borderPixel = true;
+        wp.colormap = conn.newId();
+        conn.createColormap(wp.colormap, sc.root, visual);
+    }
     wp.eventMask = x11::mask::KeyPress | x11::mask::KeyRelease | x11::mask::ButtonPress | x11::mask::ButtonRelease | x11::mask::EnterWindow |
                    x11::mask::LeaveWindow | x11::mask::PointerMotion | x11::mask::Exposure | x11::mask::StructureNotify | x11::mask::FocusChange |
                    x11::mask::PropertyChange;
@@ -312,6 +346,14 @@ void X11Window::setTitle(std::string_view title) {
     conn_.changeProperty(win_, kWmName, kString, 8, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(t.data()), t.size()));
 }
 
+void X11Window::setBlur(bool on) {
+    if (!argb_) return;
+    const x11::Id prop = conn_.internAtom("_KDE_NET_WM_BLUR_BEHIND_REGION").value_or(0);
+    if (!prop) return;
+    if (on) conn_.changeProperty(win_, prop, kCardinal, 32, std::span<const std::uint8_t>{});   // an empty region means the whole window
+    else conn_.deleteProperty(win_, prop);
+}
+
 void X11Window::setIcon(const std::vector<std::uint32_t>& argb, int size) {
     if (size <= 0 || argb.size() < static_cast<std::size_t>(size) * static_cast<std::size_t>(size)) return;
     std::vector<std::uint32_t> data = {static_cast<std::uint32_t>(size), static_cast<std::uint32_t>(size)};
@@ -328,7 +370,7 @@ bool X11Window::presentPixels(std::span<const std::uint8_t> rgba, int width, int
     const std::size_t n = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
     frame_.resize(n);
     for (std::size_t i = 0; i < n; i += 4) {   // RGBA -> the server's BGRX
-        frame_[i] = rgba[i + 2]; frame_[i + 1] = rgba[i + 1]; frame_[i + 2] = rgba[i]; frame_[i + 3] = 0;
+        frame_[i] = rgba[i + 2]; frame_[i + 1] = rgba[i + 1]; frame_[i + 2] = rgba[i]; frame_[i + 3] = argb_ ? rgba[i + 3] : 0;   // (premultiplied, as compositors expect)
     }
     frameW_ = width; frameH_ = height;
     conn_.putImageRows(win_, gc_, static_cast<std::uint16_t>(width), depth_, static_cast<std::size_t>(width) * 4, static_cast<std::uint16_t>(height), frame_);

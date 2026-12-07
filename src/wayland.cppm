@@ -56,12 +56,14 @@ public:
     void* display() const { return x11_ ? nullptr : display_; }
     void* surface() const { return x11_ ? nullptr : surface_; }
     bool usingX11() const { return x11_ != nullptr; }
-    // Can the window be translucent (Wayland can; an X11 window has an opaque 24 bit visual)? Tell the CPU renderer through
-    // Renderer::setSoftwarePresenter, or its colours come out premultiplied by an alpha the window does not have.
-    bool supportsAlpha() const { return !x11_; }
+    // Can the window be translucent? Wayland can; an X11 window can when a compositing manager runs (it then has a 32 bit visual).
+    // Tell the CPU renderer through Renderer::setSoftwarePresenter, or its colours come out premultiplied by an alpha the window ignores.
+    bool supportsAlpha() const { return !x11_ || x11_->hasAlpha(); }
+    // The X11 window id for Renderer::initX11 (0 on Wayland).
+    std::uint32_t x11WindowId() const { return x11_ ? x11_->windowId() : 0; }
     // Asks the compositor to blur whatever is behind the whole window (the app paints translucent chrome
     // and opaque islands on top). No-op when ext-background-effect is unavailable.
-    bool blurAvailable() const { return !x11_ && bgfx_mgr_ != nullptr; }
+    bool blurAvailable() const { return x11_ ? x11_->hasAlpha() : bgfx_mgr_ != nullptr; }
     void updateBlur();
     int width() const { return x11_ ? x11_->width() : width_; }
     int height() const { return x11_ ? x11_->height() : height_; }
@@ -216,6 +218,7 @@ private:
     xdg_toplevel_icon_manager_v1* icon_mgr_ = nullptr;
     ext_background_effect_surface_v1* bgfx_ = nullptr;
     int blurW_ = 0, blurH_ = 0;
+    bool blurSent_ = false;
     zxdg_toplevel_decoration_v1* decoration_ = nullptr;
     wl_surface* surface_ = nullptr;
     xdg_surface* xdg_surface_ = nullptr;

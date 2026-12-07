@@ -241,6 +241,7 @@ bool Window::pump(int timeoutMs) {
 }
 
 void Window::updateBlur() {
+    if (x11_) { if (!blurSent_) { x11_->setBlur(true); blurSent_ = true; } return; }
     if (!bgfx_mgr_ || (blurW_ == width_ && blurH_ == height_ && bgfx_)) return;
     if (!bgfx_) bgfx_ = ext_background_effect_manager_v1_get_background_effect(bgfx_mgr_, surface_);
     wl_region* r = wl_compositor_create_region(compositor_);

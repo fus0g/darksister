@@ -84,6 +84,7 @@ struct WindowParams {
     std::uint16_t width = 1, height = 1;
     std::uint32_t eventMask = 0;
     Id colormap = 0;                  // for a visual other than the root's
+    bool borderPixel = false;         // set the (zero) border pixel: required when the depth differs from the parent's
     std::uint32_t backPixel = 0;
     bool overrideRedirect = false;
 };
@@ -157,6 +158,7 @@ public:
     // The whole image in strips that fit a request: `rowBytes` per row, `rows` rows.
     void putImageRows(Id drawable, Id gc, std::uint16_t w, std::uint8_t depth, std::size_t rowBytes, std::uint16_t rows, std::span<const std::uint8_t> data);
     void openFont(Id font, std::string_view name);
+    void createColormap(Id colormap, Id window, Id visual);   // for a window whose visual is not the root's
     void createGlyphCursor(Id cursor, Id sourceFont, std::uint16_t sourceChar, std::uint16_t maskChar);
     void freeCursor(Id cursor);
     void defineCursor(Id window, Id cursor);

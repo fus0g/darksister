@@ -13,11 +13,14 @@ class X11Window {
 public:
     // Opens a window of `width` x `height` logical pixels. The scale comes from forceScale (> 0), else Xft.dpi / 96 of the X resources.
     static std::expected<std::unique_ptr<X11Window>, std::string> open(WindowCallbacks& callbacks, std::string_view title, int width, int height,
-                                                                         std::string_view appId, float forceScale);
+                                                                         std::string_view appId, float forceScale, bool allowAlpha = true);
     ~X11Window();
 
     int fd() const { return conn_.fd(); }
-    x11::Id windowId() const { return win_; }   // (for tests that look at the window from outside)
+    x11::Id windowId() const { return win_; }
+    // Blur behind the window: the KDE property (KWin on X11, and compositors that copy it); ignored by others. Needs hasAlpha().
+    void setBlur(bool on);
+    bool hasAlpha() const { return argb_; }   // translucent window: frames are premultiplied RGBA and the alpha reaches the compositor   // (for tests that look at the window from outside)
     bool hasPending() { return conn_.peekEvent() != nullptr; }
     bool dispatch();                                   // handles every event that has arrived; false once the window is closed or the display is gone
 
@@ -65,6 +68,7 @@ private:
     float scale_ = 1;
     bool configured_ = false, closed_ = false, maximized_ = false, fullscreen_ = false, focused_ = false, bgra_ = true;
     std::uint8_t depth_ = 24;
+    bool argb_ = false;   // the window has a 32 bit visual with alpha (a compositing manager is running)
     int modifiers_ = 0;
     x11::Connection::KeyMap keymap_;
     std::vector<std::uint8_t> frame_;                      // the last frame, as sent (BGRX), to answer Expose events
