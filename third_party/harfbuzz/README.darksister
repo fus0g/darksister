@@ -1,0 +1,11 @@
+HarfBuzz 15.2.0, the text shaping engine (https://github.com/harfbuzz/harfbuzz).
+
+Taken from the release tarball harfbuzz-15.2.0.tar.xz, SHA-256
+  e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb
+(the digest GitHub publishes for that release asset). Only src/ and COPYING are kept, and src/ without the build files
+(meson.build), the Python helpers, the fuzzers and the entry points of the optional ICU / GObject / Cairo / subset libraries.
+Nothing was edited. darksister builds src/harfbuzz.cc (the single-file build of the whole library) without FreeType, ICU or glib:
+see the darksister_harfbuzz target in the top-level CMakeLists.txt.
+
+Licence: "Old MIT", see COPYING (compatible with darksister's MIT licence).
+To update: download a newer release, check its digest, extract it into an empty folder, replace src/ and COPYING, and run the tests.

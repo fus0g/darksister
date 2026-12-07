@@ -99,6 +99,14 @@ foreach(sh quad.vert quad.frag glass.frag)
 endforeach()
 add_custom_target(darksister_shaders DEPENDS ${SHADER_INCS})
 
+# ---- HarfBuzz (text shaping), vendored: the single-file build, without FreeType / ICU / glib, as plain C++ (no modules, no exceptions)
+add_library(darksister_harfbuzz STATIC third_party/harfbuzz/src/harfbuzz.cc)
+set_target_properties(darksister_harfbuzz PROPERTIES CXX_MODULE_STD OFF POSITION_INDEPENDENT_CODE ON)
+target_compile_features(darksister_harfbuzz PRIVATE cxx_std_17)
+target_include_directories(darksister_harfbuzz PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/harfbuzz/src)
+target_compile_definitions(darksister_harfbuzz PRIVATE HB_LEAN HB_NO_PAINT)
+target_compile_options(darksister_harfbuzz PRIVATE -w -fno-exceptions -fno-rtti)
+
 # ---- the library
 add_library(darksister STATIC)
 add_library(darksister::darksister ALIAS darksister)
