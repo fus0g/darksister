@@ -30,6 +30,7 @@ struct Length {
     static constexpr Length percent(float v) { return {Kind::Percent, v}; }   // percent(50) is half of the parent
     static constexpr Length autoLength() { return {}; }
     constexpr bool isAuto() const { return kind == Kind::Auto; }
+    friend constexpr bool operator==(const Length&, const Length&) = default;
 };
 
 struct Edges {
@@ -38,6 +39,7 @@ struct Edges {
     static constexpr Edges xy(float x, float y) { return {x, y, x, y}; }
     constexpr float horizontal() const { return left + right; }
     constexpr float vertical() const { return top + bottom; }
+    friend constexpr bool operator==(const Edges&, const Edges&) = default;
 };
 
 struct Size { float w = 0, h = 0; };
@@ -57,6 +59,7 @@ struct Style {
     float columnGap = 0, rowGap = 0;         // between items in a row / between rows (and the reverse for columns)
     Position position = Position::Relative;
     Length left, top, right, bottom;         // for Absolute
+    friend bool operator==(const Style&, const Style&) = default;
 };
 
 // The content size of a leaf. `availW` / `availH` are the room the leaf has (infinity: no limit, give the natural size).
@@ -72,7 +75,7 @@ public:
 
     NodeId add(const Style& style = {}, NodeId parent = kNone, MeasureFn measure = {});
     void remove(NodeId node);                       // and its subtree
-    void setStyle(NodeId node, const Style& style);
+    void setStyle(NodeId node, const Style& style);   // the same style again changes nothing (set it every frame freely)
     const Style& style(NodeId node) const;
     void setMeasure(NodeId node, MeasureFn measure);
     void markDirty(NodeId node);                    // the content behind a MeasureFn changed

@@ -3,6 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.8.1] - 2026-12-08
+
+### Changed
+- `layout::Style`, `Length` and `Edges` compare with `==`, and `Tree::setStyle` with an unchanged style does nothing, so a program can set every style each frame and still keep the cached layout.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

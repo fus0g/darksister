@@ -182,6 +182,8 @@ void runLayoutTests() {
         t.compute(root, 100, 100);
         CHECK(calls1 > 0 && calls2 == 0);    // only the changed branch is measured again
         CHECK(!t.dirty(root));
+        t.setStyle(c2, t.style(c2));         // setting the same style again is not a change
+        CHECK(!t.dirty(root) && !t.dirty(c2));
         calls1 = 0;
         t.compute(root, 120, 100);           // another width: the leaves are measured again (text may wrap differently) and laid out
         CHECK(is(t.rect(c1), 0, 0, 120, 10));

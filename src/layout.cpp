@@ -119,7 +119,7 @@ struct Tree::Impl {
             it.minMain = row ? s.minWidth : s.minHeight;
             it.maxMain = row ? s.maxWidth : s.maxHeight;
             it.align = s.alignSelf.value_or(cs.alignItems);
-            const float marginMain = it.mStart + it.mEnd, marginCross = it.cStart + it.cEnd;
+            const float marginCross = it.cStart + it.cEnd;
             float basis = s.basis.isAuto() ? resolve(row ? s.width : s.height, mainAvail) : resolve(s.basis, mainAvail);
             if (std::isnan(basis)) {   // the content: unlimited room along the main axis (a row), or the container's width (a column)
                 const float availW = row ? kInf : (definite(cw) ? std::max(0.0f, cw - marginCross) : kInf);
@@ -330,7 +330,11 @@ void Tree::remove(NodeId node) {
     d.free.push_back(node);
 }
 
-void Tree::setStyle(NodeId node, const Style& style) { impl_->at(node).style = style; impl_->invalidate(node); }
+void Tree::setStyle(NodeId node, const Style& style) {
+    if (impl_->at(node).style == style) return;
+    impl_->at(node).style = style;
+    impl_->invalidate(node);
+}
 const Style& Tree::style(NodeId node) const { return impl_->at(node).style; }
 void Tree::setMeasure(NodeId node, MeasureFn measure) { impl_->at(node).measure = std::move(measure); impl_->invalidate(node); }
 void Tree::markDirty(NodeId node) { impl_->invalidate(node); }
