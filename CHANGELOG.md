@@ -12,7 +12,7 @@ uses [Semantic Versioning](https://semver.org/); while the major version is 0, a
 ## [0.9.0] - 2026-12-08
 
 ### Added
-- A text-editing model, from the Daemon IDE: `darksister.textbuffer` (`TextBuffer`: lines of UTF-8 with grouped, coalescing undo and redo), `darksister.syntax` (`Highlighter`, `langForPath`: a line-oriented highlighter for about 40 languages) and `darksister.textdocument` (`TextDocument`: cursor, selection and the editing commands of a code editor, find and replace, bracket matching, indentation detection, loading and atomic saving). Nothing in it draws; draw the lines and tokens however you like.
+- A text-editing model, from the Daemon IDE: `darksister.textbuffer` (`TextBuffer`: lines of UTF-8 with grouped, coalescing undo and redo), `darksister.syntax` (`Highlighter`, `langForPath`: a line-oriented highlighter for 14 languages, C, C++, GLSL, Python, Rust, JavaScript, TypeScript, Go, Java, shell, JSON, CMake, config files and Lua) and `darksister.textdocument` (`TextDocument`: cursor, selection and the editing commands of a code editor, find and replace, bracket matching, indentation detection, loading and atomic saving). Nothing in it draws; draw the lines and tokens however you like.
 - `darksister.markdown`: a CommonMark / GitHub-flavoured Markdown parser producing a block tree (`md::parse`).
 - `darksister.terminal`: `Terminal`, a VT100 / xterm terminal emulator (pure logic: feed it bytes, read the grid), and `pasteText` for safe (bracketed) pastes.
 - `darksister.util`: `displayCol` / `byteColAt` (columns with tabs), `writeFile` and `writeFileAtomic` (temporary file, fsync, rename; keeps permissions and symlinks).
