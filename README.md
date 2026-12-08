@@ -22,10 +22,14 @@ It was written for the [Daemon IDE](https://github.com/fus0g/Daemon), which draw
 | `darksister.bidi` | the Unicode Bidirectional Algorithm (UAX #9), passing all 91,707 cases of the official conformance test |
 | `darksister.image` | PNG, JPEG, GIF, BMP (stb_image) and SVG (NanoSVG) decoding, mip pyramids, an image atlas |
 | `darksister.icons` | Material Design Icons glyphs, and a small vector icon toolkit (rounded rects, circles, capsules, polygons, rings) for icons you draw yourself |
+| `darksister.textbuffer` / `darksister.textdocument` | `TextBuffer`: lines of UTF-8 with grouped, coalescing undo and redo; `TextDocument`: a buffer with cursor and selection and the editing commands of a code editor (word moves, auto-closed brackets and quotes, indentation detection, line moves, comments, find and replace, bracket matching, atomic saving) |
+| `darksister.syntax` | a table-driven, line-oriented syntax highlighter for about 40 languages (C and C++ with raw strings, Python, Rust, JavaScript/TypeScript, Go, Java, shell, CMake, JSON, GLSL, ...) |
+| `darksister.markdown` | a CommonMark / GitHub-flavoured Markdown parser (headings, lists, task lists, quotes, code, tables, links, images, HTML `<img>`) to a block tree |
+| `darksister.terminal` | `Terminal`: a VT100 / xterm terminal emulator (screen, scrollback, 256 and true colour, alternate screen, scroll regions, bracketed paste, window titles); feed it a program's output and draw its grid |
 | `darksister.lineedit` | `LineEdit`: the model of a one-line text field: caret, selection, word moves, clipboard, undo |
 | `darksister.input` | `KeyEvent`, `Key`, `Button` |
 | `darksister.geometry` | `Rect` |
-| `darksister.util` | UTF-8 helpers, `readFile`, a PNG writer, a log sink |
+| `darksister.util` | UTF-8 helpers, display columns with tabs, `readFile`, `writeFile`, `writeFileAtomic`, a PNG writer, a log sink |
 
 Everything is in namespace `darksister`.
 

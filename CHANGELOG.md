@@ -3,6 +3,14 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.9.0] - 2026-12-08
+
+### Added
+- A text-editing model, from the Daemon IDE: `darksister.textbuffer` (`TextBuffer`: lines of UTF-8 with grouped, coalescing undo and redo), `darksister.syntax` (`Highlighter`, `langForPath`: a line-oriented highlighter for about 40 languages) and `darksister.textdocument` (`TextDocument`: cursor, selection and the editing commands of a code editor, find and replace, bracket matching, indentation detection, loading and atomic saving). Nothing in it draws; draw the lines and tokens however you like.
+- `darksister.markdown`: a CommonMark / GitHub-flavoured Markdown parser producing a block tree (`md::parse`).
+- `darksister.terminal`: `Terminal`, a VT100 / xterm terminal emulator (pure logic: feed it bytes, read the grid), and `pasteText` for safe (bracketed) pastes.
+- `darksister.util`: `displayCol` / `byteColAt` (columns with tabs), `writeFile` and `writeFileAtomic` (temporary file, fsync, rename; keeps permissions and symlinks).
+
 ## [0.8.1] - 2026-12-08
 
 ### Changed

@@ -14,6 +14,9 @@ void runX11Tests();
 void runComposeTests();
 void runLayoutTests();
 void runDamageTests();
+void runTerminalTests();
+void runTextTests();
+void runMarkdownTests();
 
 int main() {
     runUtilTests();
@@ -26,6 +29,9 @@ int main() {
     runComposeTests();
     runLayoutTests();
     runDamageTests();
+    runTerminalTests();
+    runTextTests();
+    runMarkdownTests();
     if (failures == 0) std::println("all tests passed");
     return failures == 0 ? 0 : 1;
 }

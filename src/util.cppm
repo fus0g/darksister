@@ -39,9 +39,19 @@ inline std::size_t utf8Length(std::string_view s) {
     return n;
 }
 
+// Display column (in cells) of byte offset `byteCol`, expanding tabs.
+int displayCol(std::string_view line, int byteCol, int tabWidth);
+// Byte offset whose display column is closest to `dcol` (snapping to a boundary).
+int byteColAt(std::string_view line, int dcol, int tabWidth);
+
 // ---------------------------------------------------------------- Files
 
 std::optional<std::string> readFile(const std::filesystem::path& p);
+bool writeFile(const std::filesystem::path& p, std::string_view data);
+// For the user's own files: writes a temporary file (.save-NAME-XXXXXX) next to the target, flushes it to disk and renames it
+// over the target, so a full disk, a crash or a kill never leaves the file empty or half written. Keeps the permissions and
+// writes through a symlink. When the folder does not allow a new file (but the file itself is writable) it writes in place.
+bool writeFileAtomic(const std::filesystem::path& p, std::string_view data);
 
 // ---------------------------------------------------------------- PNG (stored deflate)
 

@@ -1,10 +1,38 @@
 // SPDX-License-Identifier: MIT
-// Tests for darksister.util: UTF-8, file reading, the PNG writer and the log sink.
+// Tests for darksister.util: UTF-8, display columns, file reading and atomic saving, the PNG writer and the log sink.
+#include <sys/stat.h>
 import std;
 import darksister.util;
 #include "check.hpp"
 
 using namespace darksister;
+
+static void testColumns() {
+    CHECK(displayCol("a\tb", 2, 4) == 4 && displayCol("\xC3\xA9x", 3, 4) == 2);   // a tab goes to the next stop; UTF-8 is one cell
+    CHECK(byteColAt("a\tb", 4, 4) == 2 && byteColAt("a\tb", 1, 4) == 1 && byteColAt("ab", 9, 4) == 2);
+}
+
+static void testAtomicSave() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "darksister-atomic-save-test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    CHECK(writeFileAtomic(dir / "new.txt", "one"));
+    CHECK(readFile(dir / "new.txt").value_or("") == "one");
+    ::chmod((dir / "new.txt").c_str(), 0640);
+    CHECK(writeFileAtomic(dir / "new.txt", std::string(100000, 'x')));
+    CHECK(readFile(dir / "new.txt")->size() == 100000);
+    struct stat st{};
+    CHECK(::stat((dir / "new.txt").c_str(), &st) == 0 && (st.st_mode & 07777) == 0640);   // permissions kept
+    fs::create_symlink("new.txt", dir / "link.txt");
+    CHECK(writeFileAtomic(dir / "link.txt", "via link"));
+    CHECK(fs::is_symlink(dir / "link.txt") && readFile(dir / "new.txt").value_or("") == "via link");   // the link survives
+    int stray = 0;
+    for (const auto& e : fs::directory_iterator(dir)) stray += e.path().filename().string().starts_with(".save-");
+    CHECK(stray == 0);                                                                       // no temporary file left behind
+    CHECK(!writeFileAtomic(dir / "missing" / "x.txt", "no folder"));
+    fs::remove_all(dir);
+}
 
 void runUtilTests() {
     namespace fs = std::filesystem;
@@ -48,4 +76,6 @@ void runUtilTests() {
         CHECK(seen == (std::vector<std::string>{"one", "two"}));
         setLogSink({});
     }
+    testColumns();
+    testAtomicSave();
 }
