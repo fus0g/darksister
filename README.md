@@ -25,6 +25,8 @@ It was written for the [Daemon IDE](https://github.com/fus0g/Daemon), which draw
 | `darksister.textbuffer` / `darksister.textdocument` | `TextBuffer`: lines of UTF-8 with grouped, coalescing undo and redo; `TextDocument`: a buffer with cursor and selection and the editing commands of a code editor (word moves, auto-closed brackets and quotes, indentation detection, line moves, comments, find and replace, bracket matching, atomic saving) |
 | `darksister.syntax` | a table-driven, line-oriented syntax highlighter for about 40 languages (C and C++ with raw strings, Python, Rust, JavaScript/TypeScript, Go, Java, shell, CMake, JSON, GLSL, ...) |
 | `darksister.markdown` | a CommonMark / GitHub-flavoured Markdown parser (headings, lists, task lists, quotes, code, tables, links, images, HTML `<img>`) to a block tree |
+| `darksister.mdview` | lays a parsed Markdown document out for a width: positioned text runs, boxes, link rectangles, heading anchors, pictures, syntax-highlighted code blocks; colours from an `MdTheme` |
+| `darksister.widgets` | `ui::Painter` (labels, glass panels, scrollbars), `ui::Menu` (context menus and dropdowns: placement, hover, keys), `ui::tooltip`, text-field helpers for `LineEdit` (caret from x, selection), `ui::drawTerminal` (draws a `Terminal`: colours, selection, cursor); colours from a `ui::Theme` |
 | `darksister.terminal` | `Terminal`: a VT100 / xterm terminal emulator (screen, scrollback, 256 and true colour, alternate screen, scroll regions, bracketed paste, window titles); feed it a program's output and draw its grid |
 | `darksister.lineedit` | `LineEdit`: the model of a one-line text field: caret, selection, word moves, clipboard, undo |
 | `darksister.input` | `KeyEvent`, `Key`, `Button` |

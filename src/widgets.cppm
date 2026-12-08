@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MIT
+// darksister.widgets — reusable pieces of interface drawn into a DrawList: labels, a glass panel, scrollbars, a popup menu,
+// tooltips, text-field helpers and a terminal view. Widgets keep their own state and take their colours from a `Theme`;
+// the program decides where they go (by hand or with darksister.layout) and forwards pointer and key events to them.
+export module darksister.widgets;
+import std;
+import darksister.draw;
+import darksister.font;
+import darksister.geometry;
+import darksister.input;
+import darksister.lineedit;
+import darksister.terminal;
+
+export namespace darksister::ui {
+
+// Colours used by the widgets. The defaults are a dark theme with a crimson accent.
+struct Theme {
+    Color text = Color::rgb(0xd1d4da), dim = Color::rgb(0x8a8e98), border = Color::rgb(0x2e3036);
+    Color selection = Color::rgb(0x4d171c);           // the highlighted menu item
+    Color accent = Color::rgb(0xb01e23);              // text-field selection (drawn translucent)
+    Color scrollbar = Color::rgb(0x7a8090, 110);
+    Color disabled = Color::rgb(0x5d606a), hint = Color::rgb(0x7a7e88), danger = Color::rgb(0xe8a09f);
+    Color panelEdge = Color::rgb(0xffffff, 38), panelFill = Color::rgb(0x0b0c0f, 205);   // glass panel: rim and blurred body
+};
+
+// Where and how to draw: the draw list, the font, the UI scale factor and the colours.
+struct Painter {
+    DrawList& dl;
+    FontAtlas& font;
+    float scale = 1;
+    const Theme& theme;
+
+    void fill(float x, float y, float w, float h, Color c, float radius = 0) { dl.rect(font, x, y, w, h, c, radius); }
+    void fill(const Rect& r, Color c, float radius = 0) { dl.rect(font, r.x, r.y, r.w, r.h, c, radius); }
+    float lineHeight() { return font.uiLineHeight(); }
+    float width(std::string_view t) { return font.uiWidth(t); }
+
+    // UI text vertically centred in the row [rowY, rowY + rowH), clipped at maxX; returns the end x.
+    float label(float x, float rowY, float rowH, std::string_view t, Color c, float maxX = std::numeric_limits<float>::infinity()) {
+        return dl.uiText(font, x, std::round(rowY + (rowH - font.uiLineHeight()) / 2), t, c, maxX);
+    }
+    // Text that ends at xRight; returns its left x.
+    float labelRight(float xRight, float rowY, float rowH, std::string_view t, Color c);
+    // Text centred on cx; returns its width.
+    float labelCenter(float cx, float rowY, float rowH, std::string_view t, Color c);
+
+    // A floating panel (menus, tooltips, popups): a soft shadow, a light rim and a translucent body that the renderer blurs.
+    void glassPanel(const Rect& r, float radius);
+
+    // A scrollbar thumb from scrollThumb().
+    void scrollbar(const Rect& thumb) { fill(thumb, theme.scrollbar, thumb.w / 2); }
+};
+
+// The thumb of a vertical scrollbar at x (width w) on the track [trackY, trackY + trackH). `extent` is the height the thumb
+// stands for (the content height, plus any room scrolled past the end); `scroll` / `maxScroll` place it. At least minH tall.
+Rect scrollThumb(float x, float w, float trackY, float trackH, float extent, float scroll, float maxScroll, float minH);
+
+// ---------------------------------------------------------------- popup menu
+
+struct MenuItem {
+    std::string label, hint;      // hint: a shortcut, drawn on the right
+    int id = 0;                   // the program's own number for the entry
+    bool enabled = true;
+    bool separator = false;
+    bool danger = false;          // destructive: drawn in the danger colour
+};
+
+// A context menu or dropdown. Fill `items`, call place(), forward pointer moves (itemAt) and keys (key), call draw().
+struct Menu {
+    bool open = false;
+    Rect rect;
+    std::vector<MenuItem> items;
+    int hover = -1;
+    float itemH = 0, sepH = 0;
+
+    // Sizes the menu for its items and puts its corner at (x, y), kept 4 px (scaled) inside the area [0, W) x [0, H).
+    void place(Painter& p, float x, float y, float W, float H);
+    // The enabled-or-not item under the point, -1 for none or a separator.
+    int itemAt(float px, float py, float scale) const;
+    enum class KeyResult { None, Activate, Close };
+    // Up / Down move the highlight over enabled items; Enter asks to run `hover`, Escape to close.
+    KeyResult key(const KeyEvent& k);
+    void draw(Painter& p) const;
+};
+
+// ---------------------------------------------------------------- tooltip
+
+// A tooltip with a name and a shortcut below the point (x, y), kept left of `right` (with an 8 px margin).
+Rect tooltip(Painter& p, float x, float y, float right, std::string_view name, std::string_view keys);
+
+// ---------------------------------------------------------------- text fields (the model is darksister.lineedit)
+
+// Byte offset in `text` whose caret position is nearest to relX (pixels from the start of the text, UI font).
+std::size_t caretFromX(FontAtlas& font, std::string_view text, float relX);
+// The selection of a field whose visible text starts at byte `start` and x0, clipped at maxX, on the row [y, y + h).
+void fieldSelection(Painter& p, const LineEdit& t, std::size_t start, float x0, float maxX, float y, float h);
+
+// ---------------------------------------------------------------- terminal view (the model is darksister.terminal)
+
+struct TerminalStyle {
+    Color fg = Color::rgb(0xd1d4da), bg = Color::rgb(0x0b0c0f);   // default colours of the program's text
+    Color selection = Color::rgb(0x3a4152);
+    Color cursor = Color::rgb(0xe0454d);
+    Color boldFg = Color::rgb(0xffffff);                           // bold text in the default colour
+    std::uint32_t inverseBg = 0xFF000000u | 0xcdd0d6u;             // inverse video of the default colour
+};
+// Selected cells in absolute rows (Terminal::absRow numbering), inclusive at both ends, in either order.
+struct TerminalSelection { int anchorRow = 0, anchorCol = 0, row = 0, col = 0; };
+enum class TerminalCursor { None, Block, Outline };   // Block: focused and blinking on; Outline: not focused
+
+// Draws the grid of `term` scrolled back by `scroll` lines with its top-left cell at (x, y).
+void drawTerminal(Painter& p, const Terminal& term, float x, float y, float cellW, float lineH, int scroll,
+                  const TerminalSelection* sel, TerminalCursor cursor, const TerminalStyle& style);
+
+}  // namespace darksister::ui

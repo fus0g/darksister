@@ -2,11 +2,17 @@
 // Tests for darksister.markdown: the CommonMark / GitHub-flavoured Markdown parser.
 import std;
 import darksister.markdown;
+import darksister.mdview;
+import darksister.font;
+import darksister.draw;
+import darksister.syntax;
 #include "check.hpp"
 
 using namespace darksister;
 
 namespace {
+
+bool same(Color c, std::uint32_t hex) { const Color h = Color::rgb(hex); return c.r == h.r && c.g == h.g && c.b == h.b; }
 
 bool has(const std::vector<md::Span>& v, std::string_view text, std::uint8_t style, std::string_view url = {}) {
     return std::ranges::any_of(v, [&](const md::Span& s) { return s.text == text && s.style == style && s.url == url && s.src.empty(); });
@@ -120,9 +126,35 @@ void testMarkdownDepth() {
     CHECK(b.size() == 1 && b[0].kind == md::Kind::Quote && b[0].kids.size() == 1 && b[0].kids[0].kind == md::Kind::Quote);
 }
 
+void testMarkdownLayout() {
+    FontAtlas atlas;
+    if (!atlas.load()) return;   // no system fonts (headless CI): nothing to measure with
+    atlas.setSizes(15, 14);
+    const std::string src = "# Title\n\nSome *text* with a [link](https://x.org) and `code` that has to wrap over several lines "
+                            "when the viewport is narrow enough to force it.\n\n- one\n- two\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```cpp\nint x;\n```\n\n## Sub\n";
+    auto blocks = md::parse(src);
+    auto wide = mdLayout(blocks, atlas, 1000, 1.0f, {});
+    auto narrow = mdLayout(blocks, atlas, 320, 1.0f, {});
+    CHECK(!wide.items.empty() && wide.height > 100);
+    CHECK(narrow.height > wide.height);   // wrapping makes it taller
+    CHECK(wide.links.size() == 1 && wide.links[0].url == "https://x.org");
+    CHECK(wide.anchors.size() == 2 && wide.anchors[0].first == "title" && wide.anchors[1].first == "sub");
+    CHECK(wide.anchors[1].second > wide.anchors[0].second);
+    for (const auto& l : narrow.links) CHECK(l.r.w > 0 && l.r.h > 0);
+    CHECK(mdLayout({}, atlas, 500, 1.0f, {}).items.empty());
+    CHECK(mdLayout(blocks, atlas, 10, 1.0f, {}).height > 0);   // absurdly narrow must not loop or crash
+    MdTheme th;                                            // the colours come from the theme
+    th.heading = Color::rgb(0x123456);
+    th.syntax[static_cast<std::size_t>(Tok::Type)] = Color::rgb(0x654321);
+    auto themed = mdLayout(blocks, atlas, 1000, 1.0f, th);
+    CHECK(std::ranges::any_of(themed.items, [](const MdItem& it) { return it.s == "Title" && same(it.c, 0x123456); }));
+    CHECK(std::ranges::any_of(themed.items, [](const MdItem& it) { return it.t == MdItem::T::Mono && same(it.c, 0x654321); }));
+}
+
 }  // namespace
 
 void runMarkdownTests() {
     testMarkdown();
     testMarkdownDepth();
+    testMarkdownLayout();
 }

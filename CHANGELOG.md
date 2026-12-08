@@ -3,6 +3,12 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.10.0] - 2026-12-08
+
+### Added
+- `darksister.mdview`: `mdLayout` lays a parsed Markdown document (`darksister.markdown`) out for a given width: text runs, boxes, link rectangles, heading anchors, pictures and syntax-highlighted code blocks, in the colours of an `MdTheme`.
+- `darksister.widgets` (namespace `darksister::ui`), widgets from the Daemon IDE: `Painter` (labels aligned left, right or centred, a glass panel with a blurred body, scrollbars and `scrollThumb`), `Menu` (context menus and dropdowns: size and placement inside the window, item under the pointer, arrow keys over enabled items, separators, disabled and destructive items), `tooltip`, `caretFromX` and `fieldSelection` for `LineEdit` text fields, and `drawTerminal`, which draws a `Terminal` (colours, inverse, dim, bold, underline, strike-through, a selection, block or outline cursor). Colours come from a `Theme`.
+
 ## [0.9.0] - 2026-12-08
 
 ### Added

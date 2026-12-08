@@ -17,6 +17,7 @@ void runDamageTests();
 void runTerminalTests();
 void runTextTests();
 void runMarkdownTests();
+void runWidgetTests();
 
 int main() {
     runUtilTests();
@@ -32,6 +33,7 @@ int main() {
     runTerminalTests();
     runTextTests();
     runMarkdownTests();
+    runWidgetTests();
     if (failures == 0) std::println("all tests passed");
     return failures == 0 ? 0 : 1;
 }
