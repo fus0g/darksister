@@ -71,6 +71,10 @@ void testGroups() {
 }
 
 void testHighlighter() {
+    {   // GLSL sampler and image types, Buffer variants included
+        const Lang* g = langForPath("shader.frag");
+        CHECK(g != nullptr && g->types.contains("samplerBuffer") && g->types.contains("uimageBuffer") && g->types.contains("isampler2D"));
+    }
     TextBuffer b;
     b.setText("int main() { /* c\nstill */ return 0; } // x\n\"str\"");
     Highlighter h;

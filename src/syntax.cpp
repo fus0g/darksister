@@ -80,7 +80,7 @@ std::vector<Lang> buildLanguages() {
             }
         }
         for (const char* pre : {"", "i", "u"})
-            for (const char* d : {"1D", "2D", "3D", "Cube", "2DRect", "1DArray", "2DArray", "CubeArray", "TextBuffer", "2DMS", "2DMSArray"}) {
+            for (const char* d : {"1D", "2D", "3D", "Cube", "2DRect", "1DArray", "2DArray", "CubeArray", "Buffer", "2DMS", "2DMSArray"}) {
                 types += std::format(" {0}sampler{1} {0}image{1}", pre, d);
             }
         for (const char* pre : {"", "i", "u"}) types += std::format(" {0}texture2D {0}texture3D {0}textureCube {0}texture2DArray {0}subpassInput {0}subpassInputMS", pre);
