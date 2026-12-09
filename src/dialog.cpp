@@ -36,10 +36,10 @@ void button(Painter& p, Hits& hits, const DialogStyle& st, const Rect& r, std::s
         p.fill(r.x + 1, r.y + 1, r.w - 2, r.h - 2, hot ? st.pillHot : st.pillIdle, r.h / 2 - 1);
     }
     float x = r.x + 16 * s;
-    const Color tc = primary ? Color::rgb(0xffffff) : st.text;
+    const Color tc = primary ? st.onAccent : st.text;
     if (icon) {
         const int ip = std::max(14, static_cast<int>(std::round(p.lineHeight() * 1.15f)));
-        Icons::glyph(p.dl, p.font, x, r.y + (r.h - static_cast<float>(ip)) / 2, ip, icon, primary ? Color::rgb(0xffffff) : st.dim);
+        Icons::glyph(p.dl, p.font, x, r.y + (r.h - static_cast<float>(ip)) / 2, ip, icon, primary ? st.onAccent : st.dim);
         x += static_cast<float>(ip) + 10 * s;
         p.label(x, r.y, r.h, label, tc, r.right() - 8 * s);
     } else {

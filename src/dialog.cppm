@@ -14,7 +14,7 @@ import darksister.widgets;
 export namespace darksister::ui {
 
 struct DialogStyle {
-    Color accent = Color::rgb(0xc0272d), text = Color::rgb(0xd1d4da), dim = Color::rgb(0x8a8e98), placeholder = Color::rgb(0x5c6070);
+    Color accent = Color::rgb(0xc0272d), onAccent = Color::rgb(0xffffff), text = Color::rgb(0xd1d4da), dim = Color::rgb(0x8a8e98), placeholder = Color::rgb(0x5c6070);
     Color caret = Color::rgb(0xe0454d), error = Color::rgb(0xf2777a);
     Color backdrop = Color{0, 0, 0, 150};
     Color pillIdle = Color::rgb(0x0a0b0d), pillHot = Color::rgb(0x15171b);   // inside of an outlined button
