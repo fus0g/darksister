@@ -3,6 +3,12 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.18.0] - 2026-12-09
+
+### Added
+- `ui::editorKey` and `ui::revealCursor` in `darksister.codeview`: the standard editor key bindings (movement, editing, undo, clipboard, comment, duplicate, join, indent, move lines) and scrolling the cursor into view, so a program does not have to write them again.
+- `examples/edit`: a small code editor made only of darksister parts (file tree, tabs, code view with minimap, caret animation, mouse selection, status row and go-to-line prompt). `edit --soft out.png file` draws a frame on the CPU without a window.
+
 ## [0.17.0] - 2026-12-09
 
 ### Added

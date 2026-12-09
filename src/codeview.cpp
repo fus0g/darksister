@@ -167,6 +167,66 @@ void dragSelect(TextDocument& d, const Rect& area, float lineH, Pos at, float my
     d.setCursor(at, true);
 }
 
+// ---------------------------------------------------------------- keys
+
+bool editorKey(TextDocument& d, const KeyEvent& k, int pageRows, const EditorClipboard& clip) {
+    const bool ctrl = k.ctrl, shift = k.shift, alt = k.alt;
+    auto copy = [&](bool cut) {
+        const std::string t = d.hasSelection() ? d.selectedText() : d.lineAt(d.cursor.line) + "\n";
+        if (clip.set) clip.set(t);
+        if (!cut) return;
+        if (d.hasSelection()) { d.buf.breakGroup(); d.deleteSelection(); }
+        else d.deleteLines();
+    };
+    if (ctrl && !alt && k.key == Key::Char) {
+        switch (k.ch) {
+            case 'z': if (shift) d.redo(); else d.undo(); return true;
+            case 'y': d.redo(); return true;
+            case 'a': d.selectAll(); return true;
+            case 'c': copy(false); return true;
+            case 'x': copy(true); return true;
+            case 'v': if (!clip.get) return true; if (const std::string t = clip.get(); !t.empty()) d.insertText(t); return true;
+            case 'l': d.selectLine(d.cursor.line); return true;
+            case '/': d.toggleComment(); return true;
+            case 'd': d.duplicateLines(); return true;
+            case 'j': d.joinLines(); return true;
+            case 'u': if (shift) { d.toggleCase(); return true; } return false;
+            case 'k': if (shift) { d.deleteLines(); return true; } return false;
+            case ']': d.indentLines(false); return true;
+            case '[': d.indentLines(true); return true;
+            default: return false;
+        }
+    }
+    const int n = std::max(1, pageRows - 1);
+    switch (k.key) {
+        case Key::Left: d.moveLeft(shift, ctrl); return true;
+        case Key::Right: d.moveRight(shift, ctrl); return true;
+        case Key::Up: if (alt && shift) d.copyLines(-1); else if (alt || (ctrl && shift)) d.moveLines(-1); else d.moveVertical(-1, shift); return true;
+        case Key::Down: if (alt && shift) d.copyLines(1); else if (alt || (ctrl && shift)) d.moveLines(1); else d.moveVertical(1, shift); return true;
+        case Key::Home: if (ctrl) d.docStart(shift); else d.home(shift); return true;
+        case Key::End: if (ctrl) d.docEnd(shift); else d.end(shift); return true;
+        case Key::PageUp: if (ctrl) return false; d.moveVertical(-n, shift); return true;
+        case Key::PageDown: if (ctrl) return false; d.moveVertical(n, shift); return true;
+        case Key::Backspace: if (ctrl) d.deleteWordBack(); else d.backspace(); return true;
+        case Key::Delete: if (ctrl) d.deleteWordForward(); else d.deleteForward(); return true;
+        case Key::Enter: if (alt && !ctrl) return false; if (ctrl && shift) d.insertLineAbove(); else if (ctrl) d.insertLineBelow(); else d.newline(); return true;
+        case Key::Tab: if (ctrl) return false; if (shift) d.indentLines(true); else d.tab(); return true;
+        case Key::Escape: if (d.hasSelection()) { d.setCursor(d.cursor); return true; } return false;
+        default:
+            if (!k.text.empty() && !k.alt && !k.ctrl) { d.insertText(k.text); return true; }
+            return false;
+    }
+}
+
+void revealCursor(TextDocument& d, float viewH, float textW, float lineH, float cell) {
+    const float top = static_cast<float>(d.cursor.line) * lineH;
+    if (top < d.targetY) d.targetY = top;
+    else if (top + lineH > d.targetY + viewH) d.targetY = top + lineH - viewH;
+    const float x = static_cast<float>(displayCol(d.buf.line(d.cursor.line), d.cursor.col, d.tabWidth)) * cell;
+    if (x < d.scrollX) d.scrollX = x;
+    else if (x + cell > d.scrollX + textW) d.scrollX = x + cell - textW;
+}
+
 // ---------------------------------------------------------------- minimap
 
 void Minimap::rebuild(TextDocument& d) {

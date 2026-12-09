@@ -6,6 +6,7 @@ export module darksister.codeview;
 import std;
 import darksister.draw;
 import darksister.geometry;
+import darksister.input;
 import darksister.syntax;
 import darksister.textbuffer;
 import darksister.textdocument;
@@ -112,6 +113,19 @@ Pos posAtPoint(const TextDocument& d, const Rect& area, float textX, float lineH
 bool pressInText(TextDocument& d, Pos at, bool shift, ClickCounter& clicks, float mx, float my, float scale);
 // While the button is held: extends the selection to the pointer and scrolls when it is above or below the area.
 void dragSelect(TextDocument& d, const Rect& area, float lineH, Pos at, float my);
+
+// The standard editor key bindings on a document: arrows, Home / End, PageUp / PageDown (`pageRows` rows), Backspace, Delete, Enter
+// (Ctrl: new line below, Ctrl+Shift: above), Tab / Shift+Tab, Escape (drop the selection), typed text, undo / redo (Ctrl+Z, Ctrl+Shift+Z,
+// Ctrl+Y), select all, copy / cut / paste (nothing selected: the whole line), Ctrl+L, Ctrl+/ (comment), Ctrl+D (duplicate lines),
+// Ctrl+J (join), Ctrl+K (delete lines), Ctrl+] and Ctrl+[ (indent), Alt+Up / Down (move lines). Returns true when the key was used;
+// shortcuts that are the program's own (save, open, tabs) return false.
+struct EditorClipboard {
+    std::function<std::string()> get;
+    std::function<void(const std::string&)> set;
+};
+bool editorKey(TextDocument& d, const KeyEvent& k, int pageRows, const EditorClipboard& clip);
+// Scrolls (document.targetY / scrollX) so the cursor is inside the editor: `viewH` and `textW` are the text area's size.
+void revealCursor(TextDocument& d, float viewH, float textW, float lineH, float cell);
 
 // Scrollbar mouse handling of a scrolling view whose bar sits in the right 14 px (scaled) of `area`.
 inline bool inScrollbar(const Rect& area, float scale, float maxScroll, float x, float y) { return area.contains(x, y) && x >= area.right() - 14 * scale && maxScroll > 0; }

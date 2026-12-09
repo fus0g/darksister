@@ -4,6 +4,7 @@ import std;
 import darksister.draw;
 import darksister.font;
 import darksister.geometry;
+import darksister.input;
 import darksister.syntax;
 import darksister.textbuffer;
 import darksister.textdocument;
@@ -153,6 +154,51 @@ void testCaretAnimator() {
     CHECK(!ui::CaretAnimator::chase(lo, hi, 5000, 5002, 0.016f, 400) && lo == 5000);         // far away: jump
 }
 
+KeyEvent key(Key k, bool ctrl = false, bool shift = false, bool alt = false, char32_t ch = 0, std::string text = {}) {
+    KeyEvent e; e.key = k; e.ctrl = ctrl; e.shift = shift; e.alt = alt; e.ch = ch; e.text = std::move(text);
+    return e;
+}
+
+void testEditorKey() {
+    TextDocument d;
+    d.buf.setText("one\ntwo\n");
+    d.setPath("x.txt");
+    std::string clipboard;
+    const ui::EditorClipboard clip{[&] { return clipboard; }, [&](const std::string& t) { clipboard = t; }};
+    CHECK(ui::editorKey(d, key(Key::Char, false, false, false, 'a', "X"), 10, clip) && d.buf.line(0) == "Xone");   // typed text
+    CHECK(ui::editorKey(d, key(Key::Down), 10, clip) && d.cursor.line == 1);
+    CHECK(ui::editorKey(d, key(Key::End, true), 10, clip) && d.cursor.line == 2);                                   // Ctrl+End: end of the document
+    CHECK(ui::editorKey(d, key(Key::Char, true, false, false, 'z'), 10, clip) && d.buf.line(0) == "one");         // undo
+    CHECK(ui::editorKey(d, key(Key::Char, true, true, false, 'z'), 10, clip) && d.buf.line(0) == "Xone");         // redo
+    CHECK(ui::editorKey(d, key(Key::Char, true, false, false, 'a'), 10, clip) && d.hasSelection());
+    CHECK(ui::editorKey(d, key(Key::Char, true, false, false, 'c'), 10, clip) && clipboard == "Xone\ntwo\n");
+    CHECK(ui::editorKey(d, key(Key::Escape), 10, clip) && !d.hasSelection());
+    d.setCursor({0, 1});
+    CHECK(ui::editorKey(d, key(Key::Char, true, false, false, 'c'), 10, clip) && clipboard == "Xone\n");          // nothing selected: the line
+    CHECK(ui::editorKey(d, key(Key::Char, true, false, false, 'x'), 10, clip) && d.buf.line(0) == "two");         // cut the line
+    CHECK(ui::editorKey(d, key(Key::Char, true, false, false, 'v'), 10, clip) && d.buf.line(0).find("Xone") != std::string::npos);   // paste it back
+    CHECK(ui::editorKey(d, key(Key::Backspace), 10, clip));
+    CHECK(ui::editorKey(d, key(Key::Enter), 10, clip) && d.buf.lineCount() >= 3);
+    CHECK(!ui::editorKey(d, key(Key::Char, true, false, false, 's'), 10, clip));                                    // the program's own shortcut
+    CHECK(!ui::editorKey(d, key(Key::Tab, true), 10, clip) && !ui::editorKey(d, key(Key::F5), 10, clip));
+    d.buf.setText("1\n2\n3\n4\n5\n6\n7\n");
+    d.setCursor({0, 0});
+    CHECK(ui::editorKey(d, key(Key::PageDown), 4, clip) && d.cursor.line == 3);                                     // pageRows - 1
+}
+
+void testReveal() {
+    TextDocument d;
+    std::string text;
+    for (int i = 0; i < 100; ++i) text += std::string(200, 'x') + "\n";
+    d.buf.setText(text);
+    d.setCursor({50, 150});
+    ui::revealCursor(d, 180, 400, 18, 8);
+    CHECK(d.targetY == 50 * 18 + 18 - 180 && d.scrollX == 150 * 8 + 8 - 400);                       // brought to the bottom right edge
+    d.setCursor({0, 0});
+    ui::revealCursor(d, 180, 400, 18, 8);
+    CHECK(d.targetY == 0 && d.scrollX == 0);
+}
+
 }  // namespace
 
 void runCodeViewTests() {
@@ -163,4 +209,6 @@ void runCodeViewTests() {
     testMinimap(font);
     testEditing();
     testCaretAnimator();
+    testEditorKey();
+    testReveal();
 }

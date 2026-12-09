@@ -56,6 +56,7 @@ cmake --build build
 ./build/tests/darksister_tests
 ./build/examples/hello/hello                       # Esc closes it
 ./build/examples/hello/hello --screenshot out.png  # renders one frame and exits
+./build/examples/edit/edit src/ .                  # a small code editor: file tree, tabs, code view, minimap, go-to-line
 ```
 
 ## Use it in your project
@@ -80,7 +81,11 @@ target_link_libraries(myapp PRIVATE darksister::darksister)
 (`add_subdirectory` of a checkout works the same way. To work on darksister and your program together, pass
 `-DFETCHCONTENT_SOURCE_DIR_DARKSISTER=/path/to/darksister`.)
 
-A complete program is `examples/hello/main.cpp`. The shape of every darksister program:
+`examples/edit/main.cpp` is a small editor made only of darksister parts (file tree, tabs, code view with minimap, caret animation and mouse selection, status row, prompt bar): the skeleton to start an IDE from.
+
+![edit example](docs/edit.png)
+
+A complete minimal program is `examples/hello/main.cpp`. The shape of every darksister program:
 
 ```cpp
 import std;
