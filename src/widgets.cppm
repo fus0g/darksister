@@ -6,6 +6,7 @@ export module darksister.widgets;
 import std;
 import darksister.draw;
 import darksister.font;
+import darksister.icons;
 import darksister.geometry;
 import darksister.input;
 import darksister.lineedit;
@@ -17,7 +18,8 @@ export namespace darksister::ui {
 struct Theme {
     Color text = Color::rgb(0xd1d4da), dim = Color::rgb(0x8a8e98), border = Color::rgb(0x2e3036);
     Color selection = Color::rgb(0x4d171c);           // the highlighted menu item
-    Color accent = Color::rgb(0xb01e23);              // text-field selection (drawn translucent)
+    Color accent = Color::rgb(0xb01e23);              // text-field selection (drawn translucent), the active row of a tree
+    Color rowIdle = Color::rgb(0x1a1c21), rowHover = Color::rgb(0x121317), guide = Color::rgb(0x1f2126);   // tree rows and indent guides
     Color scrollbar = Color::rgb(0x7a8090, 110);
     Color disabled = Color::rgb(0x5d606a), hint = Color::rgb(0x7a7e88), danger = Color::rgb(0xe8a09f);
     Color panelEdge = Color::rgb(0xffffff, 38), panelFill = Color::rgb(0x0b0c0f, 205);   // glass panel: rim and blurred body
@@ -82,6 +84,66 @@ struct Menu {
     KeyResult key(const KeyEvent& k);
     void draw(Painter& p) const;
 };
+
+// ---------------------------------------------------------------- tree view
+
+// What the tree view needs to know about one visible row.
+struct TreeRow {
+    int depth = 0;
+    bool branch = false, expanded = false;   // a folder, and whether it is open
+    bool selected = false;
+    bool active = false;                     // e.g. the file open in the editor
+    bool hover = false;
+    bool drop = false;                       // the target of a drag in progress
+};
+
+// A scrolling list of rows with indentation: file trees, outlines, any hierarchy. The view draws the row backgrounds, indent
+// guides, expand arrows and the scrollbar, and calls `content` for what the row says (icon, name, badges). The program owns
+// the data, the scroll offset and the selection.
+struct TreeView {
+    float rowH = 26;
+    int chevronSize = 9;
+    bool focused = false;                    // the selected row is drawn in the strong colour while the tree has the keyboard
+
+    using RowFn = std::function<TreeRow(int row)>;
+    // y: top of the row; xIcon: where the icon (or the first content) starts, after the arrow.
+    using ContentFn = std::function<void(int row, const TreeRow& info, float y, float xIcon)>;
+
+    void draw(Painter& p, const Rect& panel, const Rect& list, float scroll, int count, const RowFn& row, const ContentFn& content) const;
+    // The row under (px, py) in the list, or -1.
+    int rowAt(const Rect& list, float scroll, float px, float py, int count) const;
+};
+
+struct TreeKey {
+    enum class Kind { None, Select, Expand, Collapse, Activate } kind = Kind::None;
+    int index = -1;               // the row concerned
+    bool parent = false;          // Select: the parent of that row instead (the tree does not know it; the program does)
+};
+// Keyboard navigation: arrows, Home / End, PageUp / PageDown, Enter. `cur` is the selected row (-1: none); `row` its description.
+TreeKey treeKey(const KeyEvent& k, int cur, int count, const TreeRow* row);
+
+// ---------------------------------------------------------------- tab strip
+
+// One tab to draw. The program lays the tabs out (and animates them); the strip draws them.
+struct Tab {
+    Rect rect, close;             // the tab, and the box of its close button
+    std::string name;
+    float alpha = 1;              // fades a tab that is opening, closing or dragged
+    bool live = true;             // false: a ghost (a closing tab sliding away): no close button
+    bool active = false, hover = false, modified = false, overClose = false, dragged = false;
+};
+
+struct TabStyle {
+    Color stripBg = Color::rgb(0x060709), activeBg = Color::rgb(0x0a0b0d), hoverBg = Color::rgb(0x15171b);
+    Color activeText = Color::rgb(0xb4b8c1);   // the active tab of a pane that has no keyboard focus
+    float iconSize = 16;                       // of the file icon
+    int closeSize = 10;                        // of the close cross
+};
+
+// Draws a row of tabs over the strip. `icon(x, y, name, alpha)` draws a tab's icon; `closeIcon(x, y, size, colour)` the cross.
+void drawTabs(Painter& p, const Rect& strip, const std::vector<Tab>& tabs, bool paneFocused, const TabStyle& style,
+              const std::function<void(float x, float y, const std::string& name, float alpha)>& icon,
+              const std::function<void(float x, float y, int size, Color c)>& closeIcon);
 
 // ---------------------------------------------------------------- tooltip
 

@@ -100,6 +100,106 @@ void Menu::draw(Painter& p) const {
     }
 }
 
+// ---------------------------------------------------------------- tree view
+
+void TreeView::draw(Painter& p, const Rect& panel, const Rect& list, float scroll, int count, const RowFn& row, const ContentFn& content) const {
+    const float s = p.scale, sy = std::round(scroll), indent = std::round(16 * s);
+    const int first = std::max(0, static_cast<int>(std::floor(sy / rowH)));
+    const int last = std::min(count - 1, static_cast<int>(std::floor((sy + list.h) / rowH)));
+    for (int i = first; i <= last; ++i) {
+        const TreeRow r = row(i);
+        const float y = list.y + static_cast<float>(i) * rowH - sy;
+        const Rect rr{panel.x + 6 * s, y + 1, panel.w - 12 * s, rowH - 2};
+        if (r.selected && focused) p.fill(rr, p.theme.selection, 6 * s);
+        else if (r.selected) p.fill(rr, p.theme.rowIdle, 6 * s);
+        else if (r.active) p.fill(rr, p.theme.accent.alpha(40), 6 * s);
+        else if (r.hover) p.fill(rr, p.theme.rowHover, 6 * s);
+        if (r.drop) {
+            p.fill(rr, p.theme.accent.alpha(46), 6 * s);
+            const float t = std::max(1.0f, std::round(1.5f * s));
+            p.fill(rr.x, rr.y, rr.w, t, p.theme.accent.alpha(170)); p.fill(rr.x, rr.bottom() - t, rr.w, t, p.theme.accent.alpha(170));
+            p.fill(rr.x, rr.y, t, rr.h, p.theme.accent.alpha(170)); p.fill(rr.right() - t, rr.y, t, rr.h, p.theme.accent.alpha(170));
+        }
+        const float x = panel.x + 12 * s + static_cast<float>(r.depth) * indent;
+        for (int lvl = 0; lvl < r.depth; ++lvl)
+            p.fill(std::round(panel.x + 12 * s + static_cast<float>(lvl) * indent + indent * 0.5f), y, std::max(1.0f, std::round(s * 0.5f)), rowH, p.theme.guide);
+        content(i, r, y, x + indent);
+        if (r.branch)
+            Icons::chevron(p.dl, p.font, x + (indent - static_cast<float>(chevronSize)) / 2, y + (rowH - static_cast<float>(chevronSize)) / 2,
+                           chevronSize, r.expanded, r.selected && focused ? Color::rgb(0xffffff) : p.theme.dim);
+    }
+    const float contentH = static_cast<float>(count) * rowH, listH = list.h;
+    if (contentH > listH) {
+        const float maxS = std::max(1.0f, contentH - listH * 0.5f);
+        p.scrollbar(scrollThumb(panel.right() - 9 * s, 5 * s, list.y, listH, contentH + listH * 0.5f, sy, maxS, 24 * s));
+    }
+}
+
+int TreeView::rowAt(const Rect& list, float scroll, float px, float py, int count) const {
+    if (!list.contains(px, py)) return -1;
+    const int r = static_cast<int>(std::floor((py - list.y + scroll) / rowH));
+    return r < 0 || r >= count ? -1 : r;
+}
+
+TreeKey treeKey(const KeyEvent& k, int cur, int count, const TreeRow* row) {
+    using Kind = TreeKey::Kind;
+    if (count <= 0) return {};
+    auto go = [&](int to) { return TreeKey{Kind::Select, std::clamp(to, 0, count - 1)}; };
+    switch (k.key) {
+        case Key::Up: return go(cur < 0 ? 0 : cur - 1);
+        case Key::Down: return go(cur + 1);
+        case Key::Home: return go(0);
+        case Key::End: return go(count - 1);
+        case Key::PageUp: return go(cur - 10);
+        case Key::PageDown: return go(cur + 10);
+        case Key::Right:
+            if (cur >= 0 && row && row->branch) return row->expanded ? go(cur + 1) : TreeKey{Kind::Expand, cur};
+            return {};
+        case Key::Left:
+            if (cur < 0 || !row) return {};
+            if (row->branch && row->expanded) return {Kind::Collapse, cur};
+            return {Kind::Select, cur, true};
+        case Key::Enter: return cur >= 0 ? TreeKey{Kind::Activate, cur} : TreeKey{};
+        default: return {};
+    }
+}
+
+// ---------------------------------------------------------------- tab strip
+
+void drawTabs(Painter& p, const Rect& strip, const std::vector<Tab>& tabs, bool paneFocused, const TabStyle& st,
+              const std::function<void(float, float, const std::string&, float)>& icon,
+              const std::function<void(float, float, int, Color)>& closeIcon) {
+    const float s = p.scale;
+    p.fill(strip, st.stripBg);
+    auto fade = [](Color c, float a) { return c.alpha(static_cast<std::uint8_t>(static_cast<float>(c.a) * a)); };
+    for (const Tab& e : tabs) {
+        const Rect& t = e.rect;
+        if (t.w < 2) continue;
+        const float al = e.alpha * (e.dragged ? 0.35f : 1.0f);
+        if (e.active) {
+            p.fill(t, fade(st.activeBg, al), 9 * s);
+            p.fill(t.x, t.y + t.h - 12 * s, t.w, 12 * s, fade(st.activeBg, al));   // square off the bottom: merges with the content below
+            p.fill(t.x + 12 * s, t.y, std::max(0.0f, t.w - 24 * s), std::round(2 * s), fade(paneFocused ? p.theme.accent : p.theme.accent.alpha(90), al), std::round(s));
+        } else if (e.hover) {
+            p.fill(t.x + 1 * s, t.y + 3 * s, t.w - 2 * s, t.h - 3 * s, fade(st.hoverBg, al), 8 * s);
+        }
+        const float ix = t.x + 14 * s;
+        icon(ix, t.y + (t.h - st.iconSize) / 2 + s, e.name, (e.active ? 1.0f : 0.7f) * al);
+        const Color tc = fade(e.active && paneFocused ? p.theme.text : (e.active ? st.activeText : p.theme.dim), al);
+        p.label(ix + st.iconSize + 8 * s, t.y + s, t.h, e.name, tc, e.close.x - 2 * s);
+        if (!e.live) continue;
+        if (e.modified && !e.overClose) {
+            const float dot = std::round(7 * s);
+            p.fill(e.close.x + (e.close.w - dot) / 2, t.y + (t.h - dot) / 2 + s, dot, dot, fade(p.theme.accent, al), dot / 2);
+        } else if (e.active || e.hover) {
+            const float bs = std::round(18 * s);
+            if (e.overClose) p.fill(e.close.x + (e.close.w - bs) / 2, t.y + (t.h - bs) / 2 + s, bs, bs, Color::rgb(0xffffff, 28), 5 * s);
+            closeIcon(std::round(e.close.x + (e.close.w - static_cast<float>(st.closeSize)) / 2), std::round(t.y + (t.h - static_cast<float>(st.closeSize)) / 2 + s),
+                      st.closeSize, e.overClose ? Color::rgb(0xffffff) : p.theme.dim);
+        }
+    }
+}
+
 // ---------------------------------------------------------------- tooltip
 
 Rect tooltip(Painter& p, float x, float y, float right, std::string_view name, std::string_view keys) {

@@ -3,6 +3,13 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.11.0] - 2026-12-09
+
+### Added
+- `darksister.filetree`, from the Daemon IDE: `FileTree` (a lazily loaded directory tree with folders first, expand and collapse, selection, reveal), `DirWatcher` (inotify) and `fsops` (create file or folder, rename, copy, move, unique names, delete, and a freedesktop trash that stays on the same device).
+- `ui::TreeView` and `ui::treeKey`: a scrolling, indented list of rows (file trees, outlines) that draws backgrounds, indent guides, expand arrows and the scrollbar and finds the row under the pointer, while the program draws what each row says; and the keyboard navigation (arrows, Home, End, PageUp, PageDown, Enter, open and close with Right and Left).
+- `ui::drawTabs`: a tab strip with an active, hovered, modified (dot), fading and dragged state and close buttons; the program lays the tabs out and supplies the icons.
+
 ## [0.10.0] - 2026-12-08
 
 ### Added

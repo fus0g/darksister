@@ -92,6 +92,68 @@ void testTerminalView(FontAtlas& font) {
     CHECK(selected.size() == plain.size() + 1 + 4);                            // one selection run, four cursor edges
 }
 
+void testTree(FontAtlas& font) {
+    using Kind = ui::TreeKey::Kind;
+    KeyEvent k;
+    const ui::TreeRow folderOpen{.depth = 0, .branch = true, .expanded = true}, folderShut{.depth = 0, .branch = true}, file{.depth = 1};
+    k.key = Key::Down;
+    CHECK(ui::treeKey(k, 2, 5, &file).kind == Kind::Select && ui::treeKey(k, 2, 5, &file).index == 3);
+    CHECK(ui::treeKey(k, 4, 5, &file).index == 4);                                  // stays on the last row
+    k.key = Key::Up;
+    CHECK(ui::treeKey(k, -1, 5, nullptr).index == 0 && ui::treeKey(k, 0, 5, &file).index == 0);
+    k.key = Key::PageDown;
+    CHECK(ui::treeKey(k, 1, 30, &file).index == 11);
+    k.key = Key::Right;
+    CHECK(ui::treeKey(k, 1, 5, &folderShut).kind == Kind::Expand);                  // opens a closed folder
+    CHECK(ui::treeKey(k, 1, 5, &folderOpen).kind == Kind::Select && ui::treeKey(k, 1, 5, &folderOpen).index == 2);   // enters an open one
+    CHECK(ui::treeKey(k, 1, 5, &file).kind == Kind::None);
+    k.key = Key::Left;
+    CHECK(ui::treeKey(k, 1, 5, &folderOpen).kind == Kind::Collapse);
+    CHECK(ui::treeKey(k, 1, 5, &file).kind == Kind::Select && ui::treeKey(k, 1, 5, &file).parent);
+    k.key = Key::Enter;
+    CHECK(ui::treeKey(k, 3, 5, &file).kind == Kind::Activate && ui::treeKey(k, -1, 5, nullptr).kind == Kind::None);
+    CHECK(ui::treeKey(k, 0, 0, nullptr).kind == Kind::None);                        // an empty tree
+
+    ui::TreeView tv;
+    tv.rowH = 20;
+    const Rect list{0, 100, 200, 100};
+    CHECK(tv.rowAt(list, 0, 10, 100, 50) == 0 && tv.rowAt(list, 0, 10, 139, 50) == 1 && tv.rowAt(list, 30, 10, 100, 50) == 1);
+    CHECK(tv.rowAt(list, 0, 10, 99, 50) == -1 && tv.rowAt(list, 0, 300, 120, 50) == -1 && tv.rowAt(list, 0, 10, 120, 1) == -1);
+    DrawList dl;
+    const ui::Theme theme;
+    ui::Painter p{dl, font, 1.0f, theme};
+    std::vector<int> contentRows;
+    const std::function<ui::TreeRow(int)> row = [&](int i) { return ui::TreeRow{.depth = i % 2, .branch = i % 2 == 0, .selected = i == 1}; };
+    tv.draw(p, {0, 90, 200, 120}, list, 0, 3, row, [&](int i, const ui::TreeRow&, float, float) { contentRows.push_back(i); });
+    CHECK(contentRows == std::vector<int>({0, 1, 2}));                              // only rows that exist
+    const std::size_t small = dl.size();
+    CHECK(small > 3);                                                               // selection, guide, arrows
+    contentRows.clear();
+    tv.draw(p, {0, 90, 200, 120}, list, 0, 40, row, [&](int i, const ui::TreeRow&, float, float) { contentRows.push_back(i); });
+    CHECK(!contentRows.empty() && contentRows.front() == 0 && contentRows.back() <= 6);   // only the visible ones
+}
+
+void testTabs(FontAtlas& font) {
+    DrawList dl;
+    const ui::Theme theme;
+    ui::Painter p{dl, font, 1.0f, theme};
+    std::vector<ui::Tab> tabs(3);
+    tabs[0] = {{10, 0, 100, 30}, {88, 0, 20, 30}, "a.cpp", 1, true, true};          // active
+    tabs[1] = {{112, 0, 100, 30}, {190, 0, 20, 30}, "b.cpp", 1, true, false, false, true};   // modified: a dot
+    tabs[2] = {{214, 0, 1, 30}, {}, "c", 1, true};                                   // too narrow: skipped
+    int icons = 0, crosses = 0;
+    std::vector<std::string> names;
+    ui::drawTabs(p, {0, 0, 400, 30}, tabs, true, {}, [&](float, float, const std::string& n, float) { ++icons; names.push_back(n); },
+                 [&](float, float, int, Color) { ++crosses; });
+    CHECK(icons == 2 && names == std::vector<std::string>({"a.cpp", "b.cpp"}));
+    CHECK(crosses == 1);                                                             // the active tab; the modified one shows a dot
+    CHECK(dl.size() > 6);
+    tabs[0].live = false;
+    crosses = 0;
+    ui::drawTabs(p, {0, 0, 400, 30}, tabs, false, {}, [](float, float, const std::string&, float) {}, [&](float, float, int, Color) { ++crosses; });
+    CHECK(crosses == 0);                                                             // a ghost has no close button
+}
+
 }  // namespace
 
 void runWidgetTests() {
@@ -102,4 +164,6 @@ void runWidgetTests() {
     testMenu(font);
     testFields(font);
     testTerminalView(font);
+    testTree(font);
+    testTabs(font);
 }
