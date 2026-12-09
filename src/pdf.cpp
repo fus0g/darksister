@@ -286,4 +286,103 @@ void PdfView::zoomBy(float factor, float anchorX, float anchorY) {
     zoom = nz;
 }
 
+
+// ------------------------------------------------------------------------------------------------ text search
+
+namespace {
+
+std::string unescapeXml(std::string_view s) {
+    std::string o;
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '&') {
+            const auto semi = s.find(';', i);
+            if (semi != std::string_view::npos && semi - i < 8) {
+                const std::string_view e = s.substr(i + 1, semi - i - 1);
+                if (e == "amp") { o += '&'; i = semi; continue; }
+                if (e == "lt") { o += '<'; i = semi; continue; }
+                if (e == "gt") { o += '>'; i = semi; continue; }
+                if (e == "quot") { o += '"'; i = semi; continue; }
+                if (e == "apos" || e == "#39") { o += '\''; i = semi; continue; }
+                if (e.size() > 1 && e[0] == '#') {
+                    const char32_t cp = static_cast<char32_t>(e[1] == 'x' ? std::strtoul(std::string(e.substr(2)).c_str(), nullptr, 16) : std::strtoul(std::string(e.substr(1)).c_str(), nullptr, 10));
+                    if (cp < 0x80) o += static_cast<char>(cp);
+                    else if (cp < 0x800) { o += static_cast<char>(0xC0 | (cp >> 6)); o += static_cast<char>(0x80 | (cp & 0x3F)); }
+                    else if (cp < 0x10000) { o += static_cast<char>(0xE0 | (cp >> 12)); o += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); o += static_cast<char>(0x80 | (cp & 0x3F)); }
+                    else { o += static_cast<char>(0xF0 | (cp >> 18)); o += static_cast<char>(0x80 | ((cp >> 12) & 0x3F)); o += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)); o += static_cast<char>(0x80 | (cp & 0x3F)); }
+                    i = semi;
+                    continue;
+                }
+            }
+        }
+        o += s[i];
+    }
+    return o;
+}
+
+float attr(std::string_view tag, std::string_view name) {
+    const std::string key = std::string(name) + "=\"";
+    const auto p = tag.find(key);
+    return p == std::string_view::npos ? 0.0f : static_cast<float>(std::atof(std::string(tag.substr(p + key.size(), 24)).c_str()));
+}
+
+}  // namespace
+
+bool PdfText::load(const std::string& path) {
+    words_.clear();
+    path_.clear();
+    ProcessOptions o;
+    o.argv = {"pdftotext", "-bbox", path, "-"};
+    o.mergeStderr = false;
+    const auto r = Process::runCapture(o, 20000);
+    if (!r.error.empty() || r.exitCode != 0) return false;
+    int page = -1;
+    const std::string& x = r.output;
+    for (std::size_t i = 0; (i = x.find('<', i)) != std::string::npos;) {
+        const auto close = x.find('>', i);
+        if (close == std::string::npos) break;
+        const std::string_view tag(x.data() + i, close - i + 1);
+        if (tag.starts_with("<page ")) ++page;
+        else if (tag.starts_with("<word ")) {
+            const auto end = x.find("</word>", close);
+            if (end == std::string::npos) break;
+            words_.push_back({page, attr(tag, "xMin"), attr(tag, "yMin"), attr(tag, "xMax"), attr(tag, "yMax"), unescapeXml(std::string_view(x).substr(close + 1, end - close - 1))});
+            i = end + 7;
+            continue;
+        }
+        i = close + 1;
+    }
+    path_ = path;
+    return true;
+}
+
+std::vector<PdfText::Hit> PdfText::search(std::string_view needle, bool matchCase, std::vector<int>* group) const {
+    std::vector<Hit> out;
+    if (needle.empty() || words_.empty()) return out;
+    std::string hay;
+    std::vector<std::size_t> starts;   // where each word begins in `hay`
+    for (const auto& w : words_) { starts.push_back(hay.size()); hay += w.text; hay += ' '; }
+    std::string nd(needle);
+    auto fold = [&](std::string& s) { if (!matchCase) std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); }); };
+    fold(hay);
+    fold(nd);
+    int m = 0;
+    for (std::size_t p = hay.find(nd); p != std::string::npos; p = hay.find(nd, p + std::max<std::size_t>(1, nd.size())), ++m) {
+        auto it = std::upper_bound(starts.begin(), starts.end(), p);
+        std::size_t wi = static_cast<std::size_t>(it - starts.begin()) - 1;
+        const std::size_t endPos = p + nd.size();
+        for (; wi < words_.size() && starts[wi] < endPos; ++wi) {
+            const Word& w = words_[wi];
+            out.push_back({w.page, w.x0, w.y0, w.x1 - w.x0, w.y1 - w.y0});
+            if (group) group->push_back(m);
+        }
+    }
+    return out;
+}
+
+int PdfText::matchCount(std::string_view needle, bool matchCase) const {
+    std::vector<int> g;
+    search(needle, matchCase, &g);
+    return g.empty() ? 0 : g.back() + 1;
+}
+
 }  // namespace darksister

@@ -3,6 +3,13 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.23.0] - 2026-12-09
+
+### Added
+- `darksister.spell`: `SpellChecker`, spell checking through a persistent `hunspell -a` child (TeX mode, cached per line, suggestions, personal word list, installed languages).
+- `darksister.search`: `searchFiles` (find in files: plain, whole word, case, regular expression, deadline) and `findInLine`.
+- `darksister.pdf`: `PdfText`, word positions from `pdftotext -bbox` and a text search that returns page rectangles to highlight.
+
 ## [0.22.0] - 2026-12-09
 
 ### Added

@@ -101,4 +101,22 @@ private:
     float gap() const { return 14 * scale_; }
 };
 
+
+// The words of a PDF with their positions, for searching it. Reads the whole text once (`pdftotext -bbox`) and keeps it.
+class PdfText {
+public:
+    struct Hit { int page = 0; float x = 0, y = 0, w = 0, h = 0; };   // points from the top-left of the page
+    bool load(const std::string& path);   // false when pdftotext is missing or fails
+    void clear() { words_.clear(); path_.clear(); }
+    bool loaded() const { return !path_.empty(); }
+    // Every place the text occurs (words joined by single spaces, so a phrase can span words). One Hit per word covered.
+    // `group` receives, for each hit, the index of the match it belongs to.
+    std::vector<Hit> search(std::string_view needle, bool matchCase, std::vector<int>* group = nullptr) const;
+    int matchCount(std::string_view needle, bool matchCase) const;
+private:
+    struct Word { int page = 0; float x0 = 0, y0 = 0, x1 = 0, y1 = 0; std::string text; };
+    std::vector<Word> words_;
+    std::string path_;
+};
+
 }  // namespace darksister
