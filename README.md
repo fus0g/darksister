@@ -35,6 +35,11 @@ It was written for the [Daemon IDE](https://github.com/fus0g/Daemon), which draw
 | `darksister.widgets` | `ui::Painter` (labels, glass panels, scrollbars), `ui::Menu` (context menus and dropdowns: placement, hover, keys), `ui::TreeView` + `ui::treeKey` (a scrolling hierarchy: backgrounds, indent guides, arrows, keyboard navigation, hit-testing), `ui::drawTabs` (a tab strip), `ui::tooltip`, text-field helpers for `LineEdit` (caret from x, selection), `ui::drawTerminal` (draws a `Terminal`: colours, selection, cursor); colours from a `ui::Theme` |
 | `darksister.terminal` | `Terminal`: a VT100 / xterm terminal emulator (screen, scrollback, 256 and true colour, alternate screen, scroll regions, bracketed paste, window titles); feed it a program's output and draw its grid |
 | `darksister.lineedit` | `LineEdit`: the model of a one-line text field: caret, selection, word moves, clipboard, undo |
+| `darksister.process` | `Process`: child processes with non-blocking pipes, a pseudo-terminal option, `findExecutable`, `runCapture` |
+| `darksister.pdf` | `PdfPages` (background page rendering with poppler's `pdfinfo` / `pdftoppm`, no library to link) and `PdfView` (scrolling column of pages, zoom, SyncTeX marks) |
+| `darksister.synctex` | `SyncTeX`: reads `.synctex(.gz)` and maps source lines to PDF places and back |
+| `darksister.pictures` | `PictureCache`: keyed pictures over the colour atlas, packed on demand, LRU-limited |
+| `darksister.filedialog` | `FileDialog`: the desktop's own open / save / folder chooser (zenity or kdialog) run asynchronously |
 | `darksister.input` | `KeyEvent`, `Key`, `Button` |
 | `darksister.geometry` | `Rect` |
 | `darksister.util` | UTF-8 helpers, display columns with tabs, `readFile`, `writeFile`, `writeFileAtomic`, a PNG writer, a log sink |

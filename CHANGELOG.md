@@ -3,6 +3,17 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.22.0] - 2026-12-09
+
+### Added
+- `darksister.process`: `Process` (non-blocking pipes, optional pseudo-terminal), `findExecutable`, `spawnDetached`, `Process::runCapture`.
+- `darksister.pdf`: `PdfPages` renders pages in the background with poppler's command line tools, `PdfView` lays them out in a scrolling column with zoom, marks and cropped drawing (nothing paints outside its area).
+- `darksister.synctex`: `SyncTeX` reads `.synctex` / `.synctex.gz` and answers forward and backward searches.
+- `darksister.pictures`: `PictureCache`, keyed pictures packed into the colour atlas on demand with an LRU memory limit.
+- `darksister.filedialog`: `FileDialog`, the desktop's file chooser (zenity / kdialog) run without blocking the program.
+- `gunzip` in `darksister.image` (uses the inflate that ships with stb_image).
+- Syntax: LaTeX (commands, environments, references, comments, inline and display math) and BibTeX.
+
 ## [0.21.0] - 2026-12-09
 
 ### Added

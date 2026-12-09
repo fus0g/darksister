@@ -195,8 +195,167 @@ std::vector<Lang> buildLanguages() {
                       "repeat return then until while", "", "true false nil", "--", "--[[", "]]");
         (void)l;
     }
+    {
+        auto& l = add("LaTeX", "tex sty cls ltx dtx latex", "", "", "", "", "%", "", "");
+        l.latex = true;
+        l.quotes = "";
+    }
+    {
+        auto& l = add("BibTeX", "bib bibtex", "", "", "", "", "%", "", "");
+        l.bibtex = true;
+        l.quotes = "";
+    }
     return v;
 }
+
+// ---- LaTeX and BibTeX: one pass over the line with the rules of the markup (the generic scanner knows no \commands).
+namespace {
+
+bool texLetter(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0 || c == '@'; }
+
+// Commands that structure the document or define things: drawn as keywords; the rest of the \commands are functions.
+bool texStructural(std::string_view w) {
+    static const std::unordered_set<std::string> k = words(
+        "documentclass usepackage RequirePackage begin end part chapter section subsection subsubsection paragraph subparagraph "
+        "newcommand renewcommand providecommand newenvironment renewenvironment newtheorem def let input include includegraphics "
+        "bibliography bibliographystyle printbibliography addbibresource title author date maketitle tableofcontents appendix "
+        "newpage clearpage item caption label");
+    return k.contains(std::string(w));
+}
+
+// Commands whose braced argument names something that is referred to elsewhere.
+bool texRefCommand(std::string_view w) {
+    static const std::unordered_set<std::string> k = words(
+        "label ref eqref pageref autoref cref Cref vref nameref cite citep citet citeauthor citeyear nocite parencite textcite footcite "
+        "input include includegraphics bibliography addbibresource usepackage documentclass");
+    return k.contains(std::string(w));
+}
+
+std::uint32_t scanTex(std::string_view s, std::uint32_t state, std::vector<Tok>* out) {
+    const std::size_t n = s.size();
+    auto paint = [&](std::size_t a, std::size_t b, Tok t) {
+        if (!out) return;
+        for (std::size_t k = a; k < b && k < n; ++k) (*out)[k] = t;
+    };
+    std::uint32_t st = state & 0xff;
+    std::size_t i = 0;
+    bool math = st == StMathBracket || st == StMathDollar;
+    bool inlineMath = false;
+    std::string lastCmd;
+    auto isMath = [&] { return math || inlineMath; };
+    while (i < n) {
+        const char c = s[i];
+        if (c == '%') { paint(i, n, Tok::Comment); return math ? st : StNormal; }
+        if (c == '\\') {
+            if (i + 1 >= n) { paint(i, n, Tok::Operator); break; }
+            if (texLetter(s[i + 1])) {
+                std::size_t j = i + 1;
+                while (j < n && texLetter(s[j])) ++j;
+                const std::string_view w = s.substr(i + 1, j - i - 1);
+                if (isMath()) paint(i, j, Tok::Constant);
+                else paint(i, j, texStructural(w) ? Tok::Keyword : Tok::Function);
+                lastCmd = std::string(w);
+                if (w == "verb" && j < n) {   // \verb|text|
+                    const char d = s[j];
+                    const auto e = s.find(d, j + 1);
+                    const std::size_t stop = e == std::string_view::npos ? n : e + 1;
+                    paint(j, stop, Tok::String);
+                    j = stop;
+                }
+                i = j;
+                continue;
+            }
+            const char d = s[i + 1];
+            if (d == '[' && !isMath()) { math = true; st = StMathBracket; paint(i, i + 2, Tok::Constant); i += 2; continue; }
+            if (d == ']' && math && st == StMathBracket) { paint(i, i + 2, Tok::Constant); math = false; st = StNormal; i += 2; continue; }
+            if (d == '(' && !isMath()) { inlineMath = true; paint(i, i + 2, Tok::Constant); i += 2; continue; }
+            if (d == ')' && inlineMath) { inlineMath = false; paint(i, i + 2, Tok::Constant); i += 2; continue; }
+            paint(i, i + 2, isMath() ? Tok::Constant : Tok::Operator);   // \\ \% \& \{ ...
+            i += 2;
+            lastCmd.clear();
+            continue;
+        }
+        if (c == '$') {
+            const bool dbl = i + 1 < n && s[i + 1] == '$';
+            if (dbl) {
+                if (math && st == StMathDollar) { math = false; st = StNormal; }
+                else if (!isMath()) { math = true; st = StMathDollar; }
+                paint(i, i + 2, Tok::Constant);
+                i += 2;
+            } else {
+                if (inlineMath) inlineMath = false;
+                else if (!math) inlineMath = true;
+                paint(i, i + 1, Tok::Constant);
+                ++i;
+            }
+            continue;
+        }
+        if (c == '{' || c == '}' || c == '[' || c == ']') {
+            // the name in \begin{...} / \end{...} / \usepackage{...} is a type; the key in \ref{...} or \cite{...} a string
+            if (c == '{' && !lastCmd.empty() && !isMath()) {
+                const auto e = s.find('}', i);
+                if (e != std::string_view::npos) {
+                    if (lastCmd == "begin" || lastCmd == "end" || lastCmd == "documentclass" || lastCmd == "usepackage" || lastCmd == "RequirePackage") paint(i + 1, e, Tok::Type);
+                    else if (texRefCommand(lastCmd)) paint(i + 1, e, Tok::String);
+                    paint(i, i + 1, Tok::Operator);
+                    paint(e, e + 1, Tok::Operator);
+                    i = e + 1;
+                    lastCmd.clear();
+                    continue;
+                }
+            }
+            paint(i, i + 1, Tok::Operator);
+            ++i;
+            continue;
+        }
+        if (c == '&' || c == '~' || c == '^' || c == '_') { paint(i, i + 1, Tok::Operator); ++i; continue; }
+        if (std::isdigit(static_cast<unsigned char>(c)) != 0) {
+            std::size_t j = i;
+            while (j < n && (std::isdigit(static_cast<unsigned char>(s[j])) != 0 || s[j] == '.')) ++j;
+            paint(i, j, isMath() ? Tok::Number : Tok::Number);
+            i = j;
+            continue;
+        }
+        if (isMath()) paint(i, i + 1, Tok::Constant);
+        if (c != ' ') lastCmd.clear();
+        ++i;
+    }
+    return math ? st : StNormal;
+}
+
+std::uint32_t scanBib(std::string_view s, std::vector<Tok>* out) {
+    const std::size_t n = s.size();
+    auto paint = [&](std::size_t a, std::size_t b, Tok t) {
+        if (!out) return;
+        for (std::size_t k = a; k < b && k < n; ++k) (*out)[k] = t;
+    };
+    std::size_t i = 0;
+    while (i < n && (s[i] == ' ' || s[i] == '\t')) ++i;
+    if (i < n && s[i] == '@') {
+        std::size_t j = i + 1;
+        while (j < n && texLetter(s[j])) ++j;
+        paint(i, j, Tok::Keyword);
+        i = j;
+        if (i < n && s[i] == '{') {   // the citation key
+            const auto e = s.find(',', i);
+            paint(i + 1, e == std::string_view::npos ? n : e, Tok::Function);
+        }
+        return StNormal;
+    }
+    const auto eq = s.find('=', i);
+    if (eq != std::string_view::npos && eq > i && texLetter(s[i])) {
+        std::size_t k = eq;
+        while (k > i && s[k - 1] == ' ') --k;
+        paint(i, k, Tok::Key);
+        for (std::size_t j = eq + 1; j < n; ++j) {
+            if (s[j] == '{' || s[j] == '"') { paint(j, n, Tok::String); break; }
+            if (std::isdigit(static_cast<unsigned char>(s[j])) != 0) { std::size_t e = j; while (e < n && std::isdigit(static_cast<unsigned char>(s[e])) != 0) ++e; paint(j, e, Tok::Number); j = e; }
+        }
+    }
+    return StNormal;
+}
+
+}  // namespace
 
 }  // namespace darksister::detail
 
@@ -223,6 +382,8 @@ std::uint32_t scanLine(const Lang* L, std::string_view s, std::uint32_t state, s
     const std::size_t n = s.size();
     if (out) out->assign(n, Tok::Normal);
     if (!L) return StNormal;
+    if (L->latex) return scanTex(s, state, out);
+    if (L->bibtex) return scanBib(s, out);
     const std::uint8_t st = static_cast<std::uint8_t>(state & 0xff);
     auto paint = [&](std::size_t a, std::size_t b, Tok t) {
         if (!out) return;

@@ -359,4 +359,28 @@ void ImageAtlas::clear() {
     ++epoch_;
 }
 
+std::optional<std::string> gunzip(std::span<const std::uint8_t> gz, std::size_t maxBytes) {
+    if (gz.size() < 18 || gz[0] != 0x1f || gz[1] != 0x8b || gz[2] != 8) return std::nullopt;
+    const std::uint8_t flags = gz[3];
+    std::size_t i = 10;
+    if (flags & 4) { if (i + 2 > gz.size()) return std::nullopt; i += 2 + (static_cast<std::size_t>(gz[i]) | static_cast<std::size_t>(gz[i + 1]) << 8); }
+    for (const int bit : {8, 16}) {   // file name, comment: zero-terminated
+        if (!(flags & bit)) continue;
+        while (i < gz.size() && gz[i] != 0) ++i;
+        ++i;
+    }
+    if (flags & 2) i += 2;
+    if (i + 8 > gz.size()) return std::nullopt;
+    // The last four bytes give the size modulo 2^32: a good first guess for the buffer.
+    const std::size_t guess = std::min<std::size_t>(maxBytes, std::max<std::size_t>(1024, static_cast<std::size_t>(gz[gz.size() - 4]) | static_cast<std::size_t>(gz[gz.size() - 3]) << 8 | static_cast<std::size_t>(gz[gz.size() - 2]) << 16 | static_cast<std::size_t>(gz[gz.size() - 1]) << 24));
+    int len = 0;
+    char* out = stbi_zlib_decode_noheader_malloc(reinterpret_cast<const char*>(gz.data()) + i, static_cast<int>(gz.size() - i - 8), &len);
+    (void)guess;
+    if (!out) return std::nullopt;
+    std::string result(out, static_cast<std::size_t>(len));
+    std::free(out);
+    if (result.size() > maxBytes) return std::nullopt;
+    return result;
+}
+
 }  // namespace darksister

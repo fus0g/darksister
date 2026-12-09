@@ -24,6 +24,7 @@ void runPanelTests();
 void runSplitTests();
 void runFileTreeTests();
 void runCodeViewTests();
+void runTexTests();
 
 int main() {
     runUtilTests();
@@ -46,6 +47,7 @@ int main() {
     runSplitTests();
     runFileTreeTests();
     runCodeViewTests();
+    runTexTests();
     if (failures == 0) std::println("all tests passed");
     return failures == 0 ? 0 : 1;
 }

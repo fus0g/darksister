@@ -25,6 +25,9 @@ void setSvgTextFont(const std::string& path);
 // (no clip paths, filters or CSS).
 std::optional<ImageLevels> decodeImage(std::span<const std::uint8_t> bytes, int maxSide, std::string& error);
 
+// Decompresses a gzip file's bytes (the format of `.synctex.gz`, `.svgz`); nullopt when it is not valid gzip.
+std::optional<std::string> gunzip(std::span<const std::uint8_t> gz, std::size_t maxBytes = 512u << 20);
+
 class ImageAtlas {
 public:
     static constexpr int Size = 2048;
