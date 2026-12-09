@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MIT
+// darksister.codeview — draws a TextDocument as a code editor: line highlight, selection, bracket match, indent guides,
+// syntax-coloured text on a fixed character grid, the caret and the line-number gutter. Everything an IDE adds on top (find
+// matches, diagnostics, inline hints, blame, version-control marks) goes in through hooks, so the view knows nothing about it.
+export module darksister.codeview;
+import std;
+import darksister.draw;
+import darksister.geometry;
+import darksister.syntax;
+import darksister.textdocument;
+import darksister.widgets;
+
+export namespace darksister::ui {
+
+struct CodeStyle {
+    Color bg = Color::rgb(0x0a0b0d), lineHl = Color::rgb(0x15171b);
+    Color selection = Color::rgb(0x4d171c), selectionIdle = Color::rgb(0x34363d);   // the editor has / has not the keyboard
+    Color bracket = Color::rgb(0x7d8494), guide = Color::rgb(0x1f2126), caret = Color::rgb(0xe0454d);
+    Color lineNum = Color::rgb(0x565962), lineNumActive = Color::rgb(0xaeb2bb);
+    std::array<Color, 11> syntax = {   // indexed by Tok
+        Color::rgb(0xd1d4da), Color::rgb(0xcf8e6d), Color::rgb(0x4ec9b0), Color::rgb(0x6aab73), Color::rgb(0xb5cea8), Color::rgb(0x6c7280),
+        Color::rgb(0xc586c0), Color::rgb(0x56a8f5), Color::rgb(0xd1d4da), Color::rgb(0xc77dbb), Color::rgb(0x7fb7ff)};
+};
+
+// Text inserted between characters of a line (type hints, parameter names): it takes `width` pixels at byte column `col`.
+struct CodeInlay {
+    int col = 0;
+    float width = 0;
+    std::function<void(float x, float y)> draw;
+};
+
+struct CodeView {
+    Rect area;                    // the whole editor, gutter included
+    float gutterW = 0;            // the line numbers take the left `gutterW` pixels
+    float textX = 0;              // where column 0 is with no horizontal scroll
+    float cell = 8, lineH = 18;   // the character grid
+    bool active = true;           // the editor has the keyboard: the selection is drawn in the strong colour
+    struct Caret { float xl = 0, xr = 0, yt = 0, yb = 0; };
+    std::optional<Caret> caret;   // in document coordinates (before scrolling); drawn as a bar with rounded ends
+
+    // Hooks. Rows are `ln`; y is the top of the row on screen. Document x of a byte column is baseX + colX(ln, col).
+    std::function<float(int ln, int byteCol)> colX;                    // default: the display column times `cell`
+    std::function<void(int ln, float y)> lineBackground;               // under the selection, over the current-line highlight
+    std::function<const std::vector<CodeInlay>*(int ln)> inlays;
+    std::function<Color(int ln, Tok tok)> textColor;                   // default: the style's syntax colour
+    std::function<void(int first, int last, float baseX)> afterText;   // squiggles, anything drawn over the text
+    std::function<void(int first, int last, float baseX)> afterCaret;  // e.g. inline blame
+    std::function<void(int ln, float y)> gutterLine;                   // marks next to the line number
+    std::function<void(int first, int last)> afterGutter;
+
+    void draw(Painter& p, TextDocument& d, const CodeStyle& style) const;
+    float baseX(const TextDocument& d) const { return textX - std::round(d.scrollX); }
+};
+
+}  // namespace darksister::ui
