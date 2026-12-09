@@ -28,6 +28,21 @@ void centeredGlyph(Painter& p, const Rect& r, int size, char32_t glyph, Color c)
 // A small filled dot (badges, status lights) with its top-left at (x, y).
 void dot(Painter& p, float x, float y, float d, Color c);
 
+// ---------------------------------------------------------------- panel parts: pill tabs, chips, badges, icon buttons
+
+// Text tabs in a band whose selected tab has a soft rounded background (a lighter one under the pointer). The band's y and h place the
+// tabs 5 px (scaled) inside it. `pad` is the unscaled extra width of a tab. Returns each tab's rectangle.
+std::vector<Rect> pillTabs(Painter& p, float x, float bandY, float bandH, const std::vector<std::string>& labels, int active, float pad, float mx, float my,
+                           Color textOn, Color textOff);
+// A small tinted pill with text (a branch name, a status): the background is `c` faded, the text `c` lightened. Advances x past it plus a gap.
+void tintChip(Painter& p, float& x, float y, float h, std::string_view text, Color c);
+// A count in a round-ended grey badge whose right edge is at xRight, centred in the row [rowY, rowY + rowH).
+void countBadge(Painter& p, float xRight, float rowY, float rowH, std::string_view text, Color textColor);
+// A small square icon button that lights up under the pointer (dismiss, replace). `iconColor` tints the glyph.
+void iconAction(Painter& p, const Rect& b, char32_t glyph, bool hot, Color iconColor);
+// A toolbar button with an icon and, unless `compact`, a label.
+void toolButton(Painter& p, const Rect& r, char32_t icon, std::string_view label, bool compact, bool hot, Color text, Color textHot);
+
 // ---------------------------------------------------------------- status row
 
 // Segments laid out from the right edge leftwards, each separated by `gap`: text, lights and badges. `x` is the left edge so far.

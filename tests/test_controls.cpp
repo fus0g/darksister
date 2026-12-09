@@ -106,6 +106,25 @@ void testPromptBar(FontAtlas& font) {
     CHECK(inputs[1].first.x > 16 && inputs[1].first.x > inputs[0].first.x);          // the longer label pushes the field right
 }
 
+void testPanelParts(FontAtlas& font) {
+    const ui::Theme theme;
+    DrawList dl;
+    ui::Painter p{dl, font, 1.0f, theme};
+    const auto tabs = ui::pillTabs(p, 10, 100, 30, {"Changes", "History", "Branches"}, 1, 24, 0, 0, Color::rgb(0xffffff), Color::rgb(0x888888));
+    CHECK(tabs.size() == 3 && tabs[0].x == 10 && tabs[0].y == 105 && tabs[0].h == 20);
+    CHECK(tabs[1].x == tabs[0].right() + 4 && tabs[2].x == tabs[1].right() + 4);
+    float x = 50;
+    ui::tintChip(p, x, 10, 24, "main", Color::rgb(0x4fb36d));
+    CHECK(x > 50 + 14 + 6);
+    const std::size_t before = dl.size();
+    ui::countBadge(p, 300, 0, 26, "12", theme.dim);
+    ui::iconAction(p, {10, 10, 20, 20}, 0xF0156, true, Color::rgb(0xffffff));
+    ui::iconAction(p, {40, 10, 20, 20}, 0xF0156, false, Color::rgb(0xffffff));
+    ui::toolButton(p, {10, 50, 90, 24}, 0xF0045, "Pull 2", false, false, theme.dim, theme.text);
+    ui::toolButton(p, {110, 50, 30, 24}, 0xF0045, "Pull 2", true, true, theme.dim, theme.text);
+    CHECK(dl.size() > before + 6);
+}
+
 }  // namespace
 
 void runControlsTests() {
@@ -116,4 +135,5 @@ void runControlsTests() {
     testDrawing(font);
     testPopup(font);
     testPromptBar(font);
+    testPanelParts(font);
 }

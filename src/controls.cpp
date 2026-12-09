@@ -29,6 +29,51 @@ void StatusRow::icon(char32_t glyph, int size, float before, Color c) {
     x -= static_cast<float>(size) + before + gap;
 }
 
+std::vector<Rect> pillTabs(Painter& p, float x, float bandY, float bandH, const std::vector<std::string>& labels, int active, float pad, float mx, float my,
+                           Color textOn, Color textOff) {
+    const float s = p.scale;
+    std::vector<Rect> out;
+    for (std::size_t i = 0; i < labels.size(); ++i) {
+        const float w = p.width(labels[i]) + pad * s;
+        const Rect r{x, bandY + 5 * s, w, bandH - 10 * s};
+        const bool on = active == static_cast<int>(i), hot = r.contains(mx, my);
+        if (on) p.fill(r, Color::rgb(0xffffff, 26), 8 * s);
+        else if (hot) p.fill(r, Color::rgb(0xffffff, 12), 8 * s);
+        p.labelCenter(r.x + r.w / 2, r.y, r.h, labels[i], on ? textOn : textOff);
+        out.push_back(r);
+        x += w + 4 * s;
+    }
+    return out;
+}
+
+void tintChip(Painter& p, float& x, float y, float h, std::string_view text, Color c) {
+    const float s = p.scale, w = p.width(text) + 14 * s;
+    p.fill(x, y + 2 * s, w, h - 4 * s, c.alpha(60), (h - 4 * s) / 2);
+    p.labelCenter(x + w / 2, y, h, text, c.mix(Color::rgb(0xffffff), 0.35f));
+    x += w + 6 * s;
+}
+
+void countBadge(Painter& p, float xRight, float rowY, float rowH, std::string_view text, Color textColor) {
+    const float s = p.scale, bw = std::max(p.width(text) + 12 * s, 20 * s), bh = std::round(p.lineHeight() + 2 * s);
+    const Rect badge{xRight - bw, rowY + (rowH - bh) / 2, bw, bh};
+    p.fill(badge, Color::rgb(0xffffff, 26), bh / 2);
+    p.labelCenter(badge.x + badge.w / 2, badge.y, badge.h, text, textColor);
+}
+
+void iconAction(Painter& p, const Rect& b, char32_t glyph, bool hot, Color iconColor) {
+    if (hot) p.fill(b, Color::rgb(0xffffff, 36), 5 * p.scale);
+    const int ip = std::max(10, static_cast<int>(std::round(b.h * 0.62f)));
+    Icons::glyph(p.dl, p.font, std::round(b.x + (b.w - static_cast<float>(ip)) / 2), std::round(b.y + (b.h - static_cast<float>(ip)) / 2), ip, glyph, iconColor);
+}
+
+void toolButton(Painter& p, const Rect& r, char32_t icon, std::string_view label, bool compact, bool hot, Color text, Color textHot) {
+    const float s = p.scale;
+    const int ip = std::max(12, static_cast<int>(std::round(p.lineHeight() * 0.95f)));
+    p.fill(r, Color::rgb(0xffffff, hot ? 34 : 18), 8 * s);
+    Icons::glyph(p.dl, p.font, r.x + (compact ? (r.w - static_cast<float>(ip)) / 2 : 10 * s), r.y + (r.h - static_cast<float>(ip)) / 2, ip, icon, hot ? textHot : text);
+    if (!compact) p.label(r.x + 10 * s + static_cast<float>(ip) + 6 * s, r.y, r.h, label, hot ? textHot : text);
+}
+
 // ---------------------------------------------------------------- list box
 
 void ListBox::scrollToSel(float viewH) {
