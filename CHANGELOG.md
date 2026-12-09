@@ -3,6 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.19.0] - 2026-12-09
+
+### Added
+- `darksister.panels`, from the Daemon IDE: `ui::LogView` (a scrolling list of text lines in the code font with hover, selection highlight, per-row hooks, a scrollbar, an empty-state hint and follow-the-end), `ui::RowSel` with `ui::selectedRows` (a text selection across rows and the text to copy) and `ui::drawPanelHeader` (a band with text tabs, buttons and a close box, returning where each is).
+
 ## [0.18.0] - 2026-12-09
 
 ### Added
