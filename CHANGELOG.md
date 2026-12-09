@@ -3,6 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.15.0] - 2026-12-09
+
+### Added
+- `darksister.controls`, from the Daemon IDE: `ui::pill`, `ui::centeredGlyph` and `ui::dot` (activity bar and toolbar), `ui::StatusRow` (segments laid out from the right edge), `ui::ListBox` (scroll, selection, hit test, keyboard navigation), `ui::drawPopup` with `ui::popupMetrics` and `ui::popupY` (a completion-style list with icons, details, scrollbar and a footer), and `ui::drawPromptBar` (labelled text fields at the bottom of a pane, with room for the program's own trailing controls).
+
 ## [0.14.0] - 2026-12-09
 
 ### Added
