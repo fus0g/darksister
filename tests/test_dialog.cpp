@@ -58,6 +58,26 @@ void testControls(FontAtlas& font) {
     ui::splitPanel(q, st, {0, 0, 400, 300}, 100);
 }
 
+void testSettingsControls(FontAtlas& font) {
+    const ui::Theme theme;
+    const ui::DialogStyle st;
+    DrawList dl;
+    ui::Painter p{dl, font, 1.0f, theme};
+    ui::Hits hits;
+    ui::toggle(p, hits, st, {300, 10, 44, 24}, true, 1);
+    ui::toggle(p, hits, st, {300, 50, 44, 24}, false, 2, false);                       // not live: drawn but not clickable
+    CHECK(hits.at(310, 20) == 1 && hits.at(310, 60) == -1);
+    const float left = ui::stepper(p, hits, st, 400, 100, 40, "12 px", 10, 11);
+    CHECK(left == 400 - 2 * 28 - 70 && hits.at(390, 120) == 11 && hits.at(left + 5, 120) == 10);
+    ui::flatIconButton(p, hits, st, {20, 200, 26, 26}, 0xF0450, 12);
+    ui::sectionRow(p, hits, st, {20, 240, 200, 34}, "Editor", 13, true);
+    CHECK(hits.at(30, 210) == 12 && hits.at(30, 250) == 13);
+    hits.hover = 13;
+    const std::size_t before = dl.size();
+    ui::sectionRow(p, hits, st, {20, 240, 200, 34}, "Editor", 13, false);
+    CHECK(dl.size() > before);
+}
+
 }  // namespace
 
 void runDialogTests() {
@@ -66,4 +86,5 @@ void runDialogTests() {
     if (!font.load()) return;
     font.setSizes(15, 14);
     testControls(font);
+    testSettingsControls(font);
 }

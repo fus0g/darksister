@@ -105,4 +105,46 @@ void actionRow(Painter& p, Hits& hits, const DialogStyle& st, const Rect& row, s
     p.label(row.x + 18 * s + static_cast<float>(ip) + 12 * s, row.y, row.h, label, st.text, kx - p.width(keys) - 10 * s);
 }
 
+void toggle(Painter& p, Hits& hits, const DialogStyle& st, const Rect& sw, bool on, int id, bool live) {
+    const float s = p.scale;
+    if (live) hits.add(sw, id);
+    p.fill(sw, on ? st.accent : Color::rgb(0xffffff, hits.hot(id) ? 70 : 44), sw.h / 2);
+    if (!on) p.fill(sw.x + 1, sw.y + 1, sw.w - 2, sw.h - 2, st.fieldBg, sw.h / 2 - 1);
+    const float kn = sw.h - std::round(8 * s);
+    p.fill(on ? sw.right() - kn - 4 * s : sw.x + 4 * s, sw.y + 4 * s, kn, kn, on ? Color::rgb(0xffffff) : st.dim, kn / 2);
+}
+
+void roundButton(Painter& p, Hits& hits, const DialogStyle& st, const Rect& b, char32_t glyph, int id, bool live) {
+    if (live) hits.add(b, id);
+    const bool hot = hits.hot(id);
+    p.fill(b, Color::rgb(0xffffff, hot ? 60 : 34), b.w / 2);
+    p.fill(b.x + 1, b.y + 1, b.w - 2, b.h - 2, hot ? st.pillHot : st.pillIdle, b.w / 2 - 1);
+    const int ip = std::max(12, static_cast<int>(std::round(b.w * 0.6f)));
+    Icons::glyph(p.dl, p.font, b.x + (b.w - static_cast<float>(ip)) / 2, b.y + (b.h - static_cast<float>(ip)) / 2, ip, glyph, st.text);
+}
+
+float stepper(Painter& p, Hits& hits, const DialogStyle& st, float xr, float rowY, float rowH, std::string_view value, int idMinus, int idPlus, bool live) {
+    const float s = p.scale, bsz = std::round(28 * s), vw = std::round(70 * s);
+    const float by = rowY + (rowH - bsz) / 2;
+    roundButton(p, hits, st, {xr - bsz, by, bsz, bsz}, 0xF0415, idPlus, live);                    // plus
+    p.labelCenter(xr - bsz - vw / 2, rowY, rowH, value, st.text);
+    roundButton(p, hits, st, {xr - bsz - vw - bsz, by, bsz, bsz}, 0xF0376, idMinus, live);        // minus
+    return xr - 2 * bsz - vw;
+}
+
+void flatIconButton(Painter& p, Hits& hits, const DialogStyle& st, const Rect& rb, char32_t glyph, int id) {
+    hits.add(rb, id);
+    if (hits.hot(id)) p.fill(rb, Color::rgb(0xffffff, 26), rb.w / 2);
+    const int ip = std::max(12, static_cast<int>(std::round(rb.w * 0.62f)));
+    Icons::glyph(p.dl, p.font, rb.x + (rb.w - static_cast<float>(ip)) / 2, rb.y + (rb.h - static_cast<float>(ip)) / 2, ip, glyph, st.dim);
+}
+
+void sectionRow(Painter& p, Hits& hits, const DialogStyle& st, const Rect& row, std::string_view label, int id, bool on) {
+    const float s = p.scale;
+    hits.add(row, id);
+    if (on) p.fill(row, st.accent.alpha(60), 8 * s);
+    else if (hits.hot(id)) p.fill(row, Color::rgb(0xffffff, 16), 8 * s);
+    p.label(row.x + 14 * s, row.y, row.h, label, on ? st.text : st.dim, row.right() - 8 * s);
+}
+
 }  // namespace darksister::ui

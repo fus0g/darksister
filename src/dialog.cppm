@@ -78,4 +78,17 @@ float chip(Painter& p, Hits& hits, const DialogStyle& st, float x, float y, std:
 // A wide outlined action row: an icon, a label and a shortcut on the right.
 void actionRow(Painter& p, Hits& hits, const DialogStyle& st, const Rect& r, std::string_view label, std::string_view keys, int id, char32_t icon, bool primary);
 
+// ---- settings-page controls. `live` false draws the control without a hit region (a row scrolled partly out of view).
+
+// An on/off switch with a knob.
+void toggle(Painter& p, Hits& hits, const DialogStyle& st, const Rect& r, bool on, int id, bool live = true);
+// A small round outlined button with an icon (the minus and plus of a stepper).
+void roundButton(Painter& p, Hits& hits, const DialogStyle& st, const Rect& r, char32_t glyph, int id, bool live = true);
+// A "- value +" number stepper in a row [rowY, rowY + rowH) ending at xRight; minus is idMinus, plus is idPlus. Returns its left x.
+float stepper(Painter& p, Hits& hits, const DialogStyle& st, float xRight, float rowY, float rowH, std::string_view value, int idMinus, int idPlus, bool live = true);
+// A flat round icon button that only shows a background under the pointer (reset to default, clear).
+void flatIconButton(Painter& p, Hits& hits, const DialogStyle& st, const Rect& r, char32_t glyph, int id);
+// A row of a section list: tinted when selected, lighter under the pointer.
+void sectionRow(Painter& p, Hits& hits, const DialogStyle& st, const Rect& r, std::string_view label, int id, bool selected);
+
 }  // namespace darksister::ui
