@@ -164,6 +164,150 @@ TreeKey treeKey(const KeyEvent& k, int cur, int count, const TreeRow* row) {
     }
 }
 
+// ---------------------------------------------------------------- tab bar model
+
+void TabBar::sync(const std::vector<Item>& tabs, const std::function<float(const std::string&)>& naturalWidth, bool snap) {
+    std::unordered_set<const void*> live;
+    for (const Item& t : tabs) live.insert(t.key);
+    std::unordered_map<const void*, Anim> liveMap;
+    std::vector<Anim> ghosts;
+    const void* lastLive = nullptr;
+    for (auto& e : anim_) {
+        if (e.ghost) { if (e.w >= 0.6f) ghosts.push_back(std::move(e)); continue; }
+        if (live.contains(e.key)) { lastLive = e.key; liveMap.emplace(e.key, std::move(e)); }
+        else { e.ghost = true; e.target = 0; e.anchor = lastLive; ghosts.push_back(std::move(e)); }
+    }
+    std::vector<Anim> next;
+    auto emitGhosts = [&](const void* anchor) {
+        for (auto& g : ghosts)
+            if (!g.used && g.anchor == anchor) { g.used = true; next.push_back(g); }
+    };
+    emitGhosts(nullptr);
+    for (const Item& t : tabs) {
+        Anim e;
+        if (auto it = liveMap.find(t.key); it != liveMap.end()) e = std::move(it->second);
+        else { e.key = t.key; e.w = 0; e.x = -1; }
+        e.name = t.name;
+        e.target = naturalWidth(e.name);
+        e.ghost = false;
+        next.push_back(std::move(e));
+        emitGhosts(t.key);
+    }
+    for (auto& g : ghosts) if (!g.used) next.push_back(g);
+    anim_ = std::move(next);
+    if (snap)
+        for (auto& e : anim_) { e.w = e.target; e.x = -1; }
+}
+
+void TabBar::layout(const Rect& strip, float s, const void* current, bool snap) {
+    placed.clear();
+    hits.clear();
+    float x = 8 * s;   // offsets are relative to the strip, so tabs move rigidly with their pane
+    const float gap = 2 * s;
+    int idx = 0;
+    // Too many tabs: first shrink them (down to a minimum), then show a window of them that follows the current tab
+    // (the mouse wheel over the strip moves it). Tabs outside the window are not drawn.
+    std::vector<Anim*> liveTabs;
+    for (auto& e : anim_) if (!e.ghost) liveTabs.push_back(&e);
+    std::unordered_set<const Anim*> hidden;
+    {
+        const int n = static_cast<int>(liveTabs.size());
+        const float avail = std::max(0.0f, strip.w - 16 * s);
+        float sum = 0;
+        for (auto* e : liveTabs) sum += e->target;
+        const float gaps = gap * static_cast<float>(std::max(0, n - 1));
+        if (n > 0 && sum + gaps > avail) {
+            const float minW = 110 * s, f = std::max(0.0f, (avail - gaps) / sum);
+            for (auto* e : liveTabs) e->target = std::min(e->target, std::max(minW, e->target * f));
+            float total = gaps;
+            for (auto* e : liveTabs) total += e->target;
+            if (total > avail) {   // still too wide: a window of tabs
+                int curIdx = 0;
+                for (int i = 0; i < n; ++i) if (liveTabs[static_cast<std::size_t>(i)]->key == current) curIdx = i;
+                auto fits = [&](int first, int upto) {
+                    float w = 0;
+                    for (int i = first; i <= upto; ++i) w += liveTabs[static_cast<std::size_t>(i)]->target + (i > first ? gap : 0);
+                    return w <= avail;
+                };
+                if (lastCur_ != current) wheeled_ = false;
+                if (!wheeled_) {   // keep the current tab in view (until the user scrolls the strip by hand)
+                    first_ = std::min(first_, curIdx);
+                    while (first_ < curIdx && !fits(first_, curIdx)) ++first_;
+                }
+                first_ = std::clamp(first_, 0, n - 1);
+                while (first_ > 0 && fits(first_ - 1, n - 1)) --first_;   // do not scroll past the end
+                int last = first_;
+                while (last + 1 < n && fits(first_, last + 1)) ++last;
+                for (int i = 0; i < n; ++i)
+                    if (i < first_ || i > last) hidden.insert(liveTabs[static_cast<std::size_t>(i)]);
+            } else first_ = 0;
+        } else first_ = 0;
+        lastCur_ = current;
+    }
+    if (snap)
+        for (auto* e : liveTabs) e->w = e->target;   // no animation: use the fitted widths right away
+    for (auto& e : anim_) {
+        if (hidden.contains(&e)) {   // out of the window: no room, no drawing, no hit
+            e.w = e.target;
+            hits.push_back({Rect{-100000, 0, 0, 0}, Rect{-100000, 0, 0, 0}});
+            ++idx;
+            continue;
+        }
+        e.tx = x;
+        if (e.x < -0.5f) e.x = x;
+        const float w = std::max(0.0f, e.w);
+        Rect t{strip.x + e.x, strip.y + 5 * s, w, strip.h - 5 * s};
+        Rect c{t.right() - 28 * s, t.y, 24 * s, t.h};
+        const float alpha = e.target > 0 ? std::clamp(w / e.target, 0.0f, 1.0f) : std::clamp(w / (96 * s), 0.0f, 1.0f);
+        Tab out;
+        out.rect = t; out.close = c; out.name = e.name; out.alpha = alpha; out.live = !e.ghost;
+        out.index = e.ghost ? -1 : idx; out.key = e.key;
+        placed.push_back(std::move(out));
+        if (!e.ghost) { hits.push_back({t, c}); ++idx; }
+        x += w + gap;
+    }
+}
+
+bool TabBar::step(float dt, bool snap) {
+    bool moving = false;
+    for (auto& e : anim_) {
+        if (snap || std::abs(e.target - e.w) < 0.4f) e.w = e.target;
+        else { e.w += (e.target - e.w) * (1.0f - std::exp(-dt * 16.0f)); moving = true; }
+        if (snap || std::abs(e.tx - e.x) < 0.4f) e.x = e.tx;
+        else { e.x += (e.tx - e.x) * (1.0f - std::exp(-dt * 18.0f)); moving = true; }
+    }
+    return moving;
+}
+
+int TabBar::tabAt(float x, float y) const {
+    int found = -1;
+    for (std::size_t i = 0; i < hits.size(); ++i)
+        if (hits[i].tab.contains(x, y)) found = static_cast<int>(i);
+    return found;
+}
+
+int TabBar::dropIndex(float x, int skip) const {
+    int idx = 0;
+    for (std::size_t i = 0; i < hits.size(); ++i) {
+        if (static_cast<int>(i) == skip) continue;
+        const Rect& t = hits[i].tab;
+        if (x > t.x + t.w / 2) ++idx;
+    }
+    return idx;
+}
+
+float TabBar::markerX(const Rect& strip, float s, int insertAt, int skip) const {
+    float x = strip.x + 8 * s;
+    int seen = 0;
+    for (std::size_t i = 0; i < hits.size(); ++i) {
+        if (static_cast<int>(i) == skip) continue;
+        if (seen == insertAt) break;
+        x = hits[i].tab.right() + 1 * s;
+        ++seen;
+    }
+    return x;
+}
+
 // ---------------------------------------------------------------- tab strip
 
 void drawTabs(Painter& p, const Rect& strip, const std::vector<Tab>& tabs, bool paneFocused, const TabStyle& st,

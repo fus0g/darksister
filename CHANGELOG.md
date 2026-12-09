@@ -3,6 +3,12 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.13.0] - 2026-12-09
+
+### Added
+- `ui::Minimap` (in `darksister.codeview`): the scaled-down document picture beside the editor, with its viewport slider, click-to-jump target and hit test. `ui::inScrollbar` and `ui::scrollbarDragTarget` give a scrolling view its scrollbar mouse handling.
+- `ui::TabBar` (in `darksister.widgets`): the model of a tab strip. Animated widths and positions, closed tabs shrinking away as ghosts, shrinking and a wheel-scrolled window when there are too many tabs, hit-testing, and the drop position and marker of a dragged tab. `ui::Tab` gained `index` and `key`.
+
 ## [0.12.0] - 2026-12-09
 
 ### Added

@@ -74,6 +74,35 @@ void testCodeView(FontAtlas& font) {
     CHECK(bgRows.empty());
 }
 
+void testMinimap(FontAtlas& font) {
+    TextDocument d;
+    std::string text;
+    for (int i = 0; i < 200; ++i) text += "int v" + std::to_string(i) + " = " + std::to_string(i) + ";\n";
+    d.buf.setText(text);
+    d.setPath("x.cpp");
+    ui::Minimap mini;
+    const Rect mm{300, 0, 100, 100};
+    CHECK(mini.stale(d));
+    const float maxScroll = 200 * 18 - 100;
+    const auto m = mini.metrics(d, mm, 1.0f, maxScroll);
+    CHECK(m.rowH == 3 && m.content == 603 && m.offset == 0);                 // 2.6 px rounds to 3; scrolled to the top
+    d.scrollY = maxScroll;
+    CHECK(mini.metrics(d, mm, 1.0f, maxScroll).offset == 503);                // the picture scrolls along (content - height)
+    d.scrollY = 0;
+    CHECK(mini.jumpTarget(d, mm, 1.0f, maxScroll, 18, 100, 0) == 0);          // the top clamps
+    CHECK(mini.jumpTarget(d, mm, 1.0f, maxScroll, 18, 100, 99) > 0 && mini.jumpTarget(d, mm, 1.0f, maxScroll, 18, 100, 99) <= maxScroll);
+    CHECK(ui::Minimap::hit(mm, 1.0f, 310, 50) && !ui::Minimap::hit(mm, 1.0f, 395, 50) && !ui::Minimap::hit(mm, 1.0f, 200, 50));
+    const ui::Theme theme;
+    DrawList dl;
+    ui::Painter p{dl, font, 1.0f, theme};
+    mini.draw(p, d, mm, 18, 100, maxScroll, false, ui::CodeStyle{});
+    CHECK(!mini.stale(d) && dl.size() > 30);                                  // built, and bars for the visible rows
+    d.buf.setText("x\n");
+    CHECK(mini.stale(d));
+    CHECK(ui::inScrollbar({0, 0, 400, 100}, 1.0f, 10, 390, 50) && !ui::inScrollbar({0, 0, 400, 100}, 1.0f, 0, 390, 50) && !ui::inScrollbar({0, 0, 400, 100}, 1.0f, 10, 100, 50));
+    CHECK(ui::scrollbarDragTarget({0, 10, 400, 100}, 1000, 60) == 500 && ui::scrollbarDragTarget({0, 10, 400, 100}, 1000, 500) == 1000);
+}
+
 }  // namespace
 
 void runCodeViewTests() {
@@ -81,4 +110,5 @@ void runCodeViewTests() {
     if (!font.load()) return;
     font.setSizes(15, 14);
     testCodeView(font);
+    testMinimap(font);
 }

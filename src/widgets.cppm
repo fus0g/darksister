@@ -131,6 +131,8 @@ struct Tab {
     float alpha = 1;              // fades a tab that is opening, closing or dragged
     bool live = true;             // false: a ghost (a closing tab sliding away): no close button
     bool active = false, hover = false, modified = false, overClose = false, dragged = false;
+    int index = -1;               // position among the live tabs (-1 for a ghost)
+    const void* key = nullptr;    // the program's identity for the tab (e.g. its document)
 };
 
 struct TabStyle {
@@ -138,6 +140,43 @@ struct TabStyle {
     Color activeText = Color::rgb(0xb4b8c1);   // the active tab of a pane that has no keyboard focus
     float iconSize = 16;                       // of the file icon
     int closeSize = 10;                        // of the close cross
+};
+
+// The model of a tab strip: animated widths and positions (tabs grow in, closed tabs shrink away as ghosts), shrinking and a
+// scrolling window when there are too many, hit-testing and the drop position of a dragged tab. The program lists its tabs
+// (sync), positions them (layout), advances the animation (step) and draws `placed` with drawTabs.
+class TabBar {
+public:
+    struct Item { const void* key; std::string name; };
+    struct Hit { Rect tab, close; };
+    std::vector<Tab> placed;    // after layout(): every tab to draw, ghosts included, with its rectangles and fade
+    std::vector<Hit> hits;      // after layout(): one per live tab in order (a tab scrolled out of the window sits far off-screen)
+
+    // `naturalWidth(name)` is the width a tab wants. `snap`: no animation (first frame, reduced motion).
+    void sync(const std::vector<Item>& tabs, const std::function<float(const std::string&)>& naturalWidth, bool snap);
+    void layout(const Rect& strip, float scale, const void* current, bool snap);
+    bool step(float dt, bool snap);   // true while something still moves
+    void wheel(int dir) { first_ = std::max(0, first_ + (dir > 0 ? 1 : -1)); wheeled_ = true; }
+    int tabAt(float x, float y) const;                              // live index under the point, -1 for none
+    bool onClose(int index, float x, float y) const { return index >= 0 && index < static_cast<int>(hits.size()) && hits[static_cast<std::size_t>(index)].close.contains(x, y); }
+    // Where a tab dragged to x would go among the live tabs, not counting live tab `skip` (the dragged one, -1 for none).
+    int dropIndex(float x, int skip) const;
+    // The x of the insertion marker for dropIndex() = insertAt.
+    float markerX(const Rect& strip, float scale, int insertAt, int skip) const;
+
+private:
+    struct Anim {
+        const void* key = nullptr;
+        const void* anchor = nullptr;   // ghosts: the tab they sat behind
+        std::string name;
+        float x = -1, tx = 0, w = 0, target = 0;
+        bool ghost = false;             // closed tab still shrinking away
+        bool used = false;
+    };
+    std::vector<Anim> anim_;
+    int first_ = 0;                     // first visible tab when there are more than fit
+    const void* lastCur_ = nullptr;
+    bool wheeled_ = false;              // the user scrolled the strip: stop forcing the current tab into view
 };
 
 // Draws a row of tabs over the strip. `icon(x, y, name, alpha)` draws a tab's icon; `closeIcon(x, y, size, colour)` the cross.

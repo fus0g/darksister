@@ -154,10 +154,60 @@ void testTabs(FontAtlas& font) {
     CHECK(crosses == 0);                                                             // a ghost has no close button
 }
 
+void testTabBar() {
+    ui::TabBar bar;
+    int a = 0, b = 0, c = 0;
+    auto natural = [](const std::string& n) { return 20.0f + 10.0f * static_cast<float>(n.size()); };
+    const Rect strip{100, 50, 400, 30};
+    std::vector<ui::TabBar::Item> tabs = {{&a, "aa"}, {&b, "bbbb"}};
+    bar.sync(tabs, natural, true);
+    bar.layout(strip, 1.0f, &a, true);
+    CHECK(bar.placed.size() == 2 && bar.hits.size() == 2);
+    CHECK(bar.placed[0].rect.x == 108 && bar.placed[0].rect.w == 40 && bar.placed[1].rect.x == 150 && bar.placed[1].rect.w == 60);   // 8 px in, 2 px gap
+    CHECK(bar.placed[0].index == 0 && bar.placed[1].key == &b && bar.placed[0].alpha == 1);
+    CHECK(bar.tabAt(120, 60) == 0 && bar.tabAt(160, 60) == 1 && bar.tabAt(120, 40) == -1 && bar.tabAt(490, 60) == -1);
+    CHECK(bar.onClose(0, bar.hits[0].close.x + 1, 60) && !bar.onClose(0, 110, 60));
+    // dragging: a tab dropped left of the second one's middle goes first
+    CHECK(bar.dropIndex(120, -1) == 0 && bar.dropIndex(300, -1) == 2 && bar.dropIndex(300, 0) == 1);
+    CHECK(bar.markerX(strip, 1.0f, 0, -1) == 108 && bar.markerX(strip, 1.0f, 1, -1) == bar.hits[0].tab.right() + 1);
+    // a new tab grows in over time
+    tabs.push_back({&c, "c"});
+    bar.sync(tabs, natural, false);
+    bar.layout(strip, 1.0f, &a, false);
+    CHECK(bar.placed.size() == 3 && bar.placed[2].rect.w == 0);
+    CHECK(bar.step(0.05f, false));
+    bar.layout(strip, 1.0f, &a, false);
+    CHECK(bar.placed[2].rect.w > 0 && bar.placed[2].rect.w < 30);
+    for (int i = 0; i < 200; ++i) bar.step(0.05f, false);
+    bar.layout(strip, 1.0f, &a, false);
+    CHECK(bar.placed[2].rect.w == 30 && !bar.step(0.05f, false));
+    // closing one leaves a ghost that shrinks away
+    tabs.erase(tabs.begin() + 1);
+    bar.sync(tabs, natural, false);
+    bar.layout(strip, 1.0f, &a, false);
+    CHECK(bar.placed.size() == 3 && bar.hits.size() == 2 && !bar.placed[1].live && bar.placed[1].index == -1 && bar.placed[2].index == 1);
+    for (int i = 0; i < 400; ++i) bar.step(0.05f, false);
+    bar.sync(tabs, natural, false);
+    bar.layout(strip, 1.0f, &a, false);
+    CHECK(bar.placed.size() == 2);                                              // the ghost is gone
+    // too many tabs: they shrink to a minimum, then a window scrolls with the wheel
+    std::vector<ui::TabBar::Item> many;
+    std::vector<int> keys(12);
+    for (int i = 0; i < 12; ++i) many.push_back({&keys[static_cast<std::size_t>(i)], "tab number " + std::to_string(i)});
+    ui::TabBar crowd;
+    crowd.sync(many, natural, true);
+    crowd.layout(strip, 1.0f, &keys[0], true);
+    CHECK(crowd.hits.size() == 12 && crowd.hits[0].tab.x >= 100 && crowd.hits[11].tab.x < -1000);   // the last ones are out of the window
+    crowd.wheel(1);
+    crowd.layout(strip, 1.0f, &keys[0], true);
+    CHECK(crowd.hits[0].tab.x < -1000 && crowd.hits[1].tab.x >= 100);
+}
+
 }  // namespace
 
 void runWidgetTests() {
     testScrollThumb();
+    testTabBar();
     FontAtlas font;
     if (!font.load()) return;   // no system fonts (headless CI): nothing to measure with
     font.setSizes(15, 14);

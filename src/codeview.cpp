@@ -109,4 +109,78 @@ void CodeView::draw(Painter& p, TextDocument& d, const CodeStyle& st) const {
     if (afterGutter) afterGutter(first, last);
 }
 
+// ---------------------------------------------------------------- minimap
+
+void Minimap::rebuild(TextDocument& d) {
+    doc_ = &d;
+    version_ = d.buf.version();
+    tab_ = d.tabWidth;
+    const int n = std::min(d.buf.lineCount(), 20000);
+    lines_.assign(static_cast<std::size_t>(n), {});
+    std::vector<Tok> toks;
+    for (int ln = 0; ln < n; ++ln) {
+        const std::string& str = d.buf.line(ln);
+        if (str.empty()) continue;
+        d.hl.highlight(d.buf, ln, toks);
+        auto& runs = lines_[static_cast<std::size_t>(ln)];
+        int dcol = 0, runStart = -1;
+        std::uint8_t runTok = 0;
+        auto close = [&] {
+            if (runStart >= 0) runs.push_back({static_cast<std::uint16_t>(runStart), static_cast<std::uint16_t>(dcol), runTok});
+            runStart = -1;
+        };
+        for (std::size_t i = 0; i < str.size() && dcol < 160;) {
+            const std::size_t start = i;
+            const char32_t cp = decodeUtf8(str, i);
+            if (cp == '\t') { close(); dcol += d.tabWidth - dcol % d.tabWidth; continue; }
+            if (cp == ' ') { close(); ++dcol; continue; }
+            const auto t = static_cast<std::uint8_t>(toks[start]);
+            if (runStart < 0) { runStart = dcol; runTok = t; }
+            else if (t != runTok) { close(); runStart = dcol; runTok = t; }
+            ++dcol;
+        }
+        close();
+    }
+}
+
+Minimap::Metrics Minimap::metrics(const TextDocument& d, const Rect& mm, float scale, float maxScroll) const {
+    const float rowH = std::max(2.0f, std::round(2.6f * scale));
+    const float content = static_cast<float>(d.buf.lineCount()) * rowH;
+    const float offset = (content > mm.h && maxScroll > 0) ? (d.scrollY / maxScroll) * (content - mm.h) : 0.0f;
+    return {rowH, offset, content};
+}
+
+float Minimap::jumpTarget(const TextDocument& d, const Rect& mm, float scale, float maxScroll, float lineH, float viewH, float y) const {
+    const Metrics m = metrics(d, mm, scale, maxScroll);
+    const float line = (y - mm.y + m.offset) / m.rowH;
+    return std::clamp(line * lineH - viewH / 2, 0.0f, maxScroll);
+}
+
+void Minimap::draw(Painter& p, TextDocument& d, const Rect& mm, float lineH, float viewH, float maxScroll, bool dragging, const CodeStyle& st) {
+    if (mm.w <= 0 || mm.h <= 0) return;
+    if (stale(d)) rebuild(d);
+    const float s = p.scale;
+    p.fill(mm, st.bg);   // opaque: also hides text that runs underneath
+    p.fill(mm.x, mm.y, std::max(1.0f, std::round(s * 0.5f)), mm.h, st.guide);
+    const Metrics m = metrics(d, mm, s, maxScroll);
+    const float cs = std::max(1.0f, std::round(s)), barH = std::max(1.0f, std::round(m.rowH * 0.6f));
+    const int n = static_cast<int>(lines_.size());
+    const int first = std::max(0, static_cast<int>(std::floor(m.offset / m.rowH)));
+    const int last = std::min(n - 1, static_cast<int>(std::floor((m.offset + mm.h) / m.rowH)));
+    const float x0 = mm.x + 8 * s, xMax = mm.right() - 8 * s;
+    for (int ln = first; ln <= last; ++ln) {
+        const float y = mm.y + static_cast<float>(ln) * m.rowH - m.offset + std::round((m.rowH - barH) / 2);
+        for (const Run& r : lines_[static_cast<std::size_t>(ln)]) {
+            const float x = x0 + static_cast<float>(r.c0) * cs;
+            if (x >= xMax) break;
+            const Color c = r.tok == 0 ? p.theme.text.alpha(120) : st.syntax[r.tok].alpha(190);
+            p.fill(x, y, std::min(static_cast<float>(r.c1 - r.c0) * cs, xMax - x), barH, c);
+        }
+    }
+    const float top = d.scrollY / lineH * m.rowH - m.offset;   // the viewport slider
+    const float vh = std::min(mm.h, viewH / lineH * m.rowH);
+    const float sy = std::clamp(mm.y + top, mm.y, mm.bottom() - vh);
+    p.fill(mm.x + 1, sy, mm.w - 1, vh, Color{255, 255, 255, static_cast<std::uint8_t>(dragging ? 38 : 20)});
+}
+
 }  // namespace darksister::ui

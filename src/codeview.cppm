@@ -52,4 +52,34 @@ struct CodeView {
     float baseX(const TextDocument& d) const { return textX - std::round(d.scrollX); }
 };
 
+// A scaled-down picture of the whole document beside the editor: one bar per run of same-coloured text, a slider for the
+// viewport, click and drag to jump.
+class Minimap {
+public:
+    struct Run { std::uint16_t c0, c1; std::uint8_t tok; };
+    struct Metrics { float rowH, offset, content; };
+
+    // True when the picture no longer matches the document (edited, or another tab width).
+    bool stale(const TextDocument& d) const { return doc_ != &d || version_ != d.buf.version() || tab_ != d.tabWidth; }
+    void rebuild(TextDocument& d);   // highlights the first 20000 lines
+    Metrics metrics(const TextDocument& d, const Rect& mm, float scale, float maxScroll) const;
+    // The scroll position that puts the document row under screen y in the middle of the editor (clamp to [0, maxScroll]).
+    float jumpTarget(const TextDocument& d, const Rect& mm, float scale, float maxScroll, float lineH, float viewH, float y) const;
+    // Pointer over the picture (not over the scrollbar strip on its right).
+    static bool hit(const Rect& mm, float scale, float x, float y) { return mm.w > 0 && mm.contains(x, y) && x < mm.right() - 12 * scale; }
+    // Rebuilds when stale and draws; `dragging` lights the slider.
+    void draw(Painter& p, TextDocument& d, const Rect& mm, float lineH, float viewH, float maxScroll, bool dragging, const CodeStyle& st);
+
+private:
+    const TextDocument* doc_ = nullptr;
+    std::uint64_t version_ = 0;
+    int tab_ = 0;
+    std::vector<std::vector<Run>> lines_;
+};
+
+// Scrollbar mouse handling of a scrolling view whose bar sits in the right 14 px (scaled) of `area`.
+inline bool inScrollbar(const Rect& area, float scale, float maxScroll, float x, float y) { return area.contains(x, y) && x >= area.right() - 14 * scale && maxScroll > 0; }
+// While dragging the bar: the scroll position for the pointer at y (the track is the area's height).
+inline float scrollbarDragTarget(const Rect& area, float maxScroll, float y) { return std::clamp((y - area.y) / std::max(1.0f, area.h), 0.0f, 1.0f) * maxScroll; }
+
 }  // namespace darksister::ui
