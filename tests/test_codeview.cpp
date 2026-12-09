@@ -103,6 +103,56 @@ void testMinimap(FontAtlas& font) {
     CHECK(ui::scrollbarDragTarget({0, 10, 400, 100}, 1000, 60) == 500 && ui::scrollbarDragTarget({0, 10, 400, 100}, 1000, 500) == 1000);
 }
 
+void testEditing() {
+    TextDocument d;
+    d.buf.setText("hello world\nsecond line\nthird\n");
+    d.setPath("x.txt");
+    const Rect area{0, 0, 400, 100};
+    CHECK(ui::posAtPoint(d, area, 48, 18, 8, 48 + 8 * 3 + 2, 5) == Pos(0, 3));                // x -> column 3
+    CHECK(ui::posAtPoint(d, area, 48, 18, 8, 48 + 8 * 3 + 5, 5) == Pos(0, 4));                // nearest column
+    CHECK(ui::posAtPoint(d, area, 48, 18, 8, 10, 25) == Pos(1, 0));                           // in the gutter: column 0 of line 1
+    CHECK(ui::posAtPoint(d, area, 48, 18, 8, 900, 5000) == Pos(3, 0));                        // past the end clamps to the last line (empty after the final newline)
+    CHECK(ui::posAtPoint(d, area, 48, 18, 8, 48 + 100, 5, [](int, float) { return 2; }) == Pos(0, 2));   // inlays decide the column
+    ui::ClickCounter cc;
+    CHECK(cc.press(10, 10, 1) == 1 && cc.press(11, 10, 1) == 2 && cc.press(10, 11, 1) == 3 && cc.press(10, 10, 1) == 1);   // 1, 2, 3, then around
+    CHECK(cc.press(200, 200, 1) == 1);                                                         // far away: starts over
+    ui::ClickCounter c2;
+    CHECK(pressInText(d, {0, 2}, false, c2, 10, 10, 1) && d.cursor == Pos(0, 2));
+    CHECK(!pressInText(d, {0, 2}, false, c2, 10, 10, 1) && d.hasSelection() && d.selectedText() == "hello");   // double click: the word
+    CHECK(!pressInText(d, {0, 2}, false, c2, 10, 10, 1) && d.selectedText().starts_with("hello world"));      // triple: the line
+    ui::ClickCounter c3;
+    pressInText(d, {0, 1}, false, c3, 500, 500, 1);
+    pressInText(d, {0, 1}, false, c3, 900, 900, 1);
+    ui::dragSelect(d, area, 18, {1, 4}, 50);
+    CHECK(d.hasSelection());
+    d.targetY = 0;
+    ui::dragSelect(d, area, 18, {1, 4}, 150);
+    CHECK(d.targetY == 9);                                                                     // below the area: scroll down
+    ui::dragSelect(d, area, 18, {1, 4}, -50);
+    CHECK(d.targetY == 0);
+}
+
+void testCaretAnimator() {
+    TextDocument d;
+    d.buf.setText("abc\ndef\n");
+    d.setPath("x.txt");
+    ui::CaretAnimator a;
+    CHECK(!a.caret(d));
+    CHECK(!a.step(d, 8, 8, 18, 1, 400, 100, 0.016f, false));                                 // first frame: jumps
+    CHECK(a.caret(d) && a.xl == 8 && a.xr == 8 + 2 && a.yt == 1 && a.yb == 17);
+    d.setCursor({1, 2});
+    CHECK(a.step(d, 24, 8, 18, 1, 400, 100, 0.016f, false));                                 // glides towards the new position
+    CHECK(a.xl > 8 && a.xl < 24 && a.yt > 1 && a.yt < 19);
+    for (int i = 0; i < 100 && a.step(d, 24, 8, 18, 1, 400, 100, 0.016f, false); ++i) {}
+    CHECK(a.xl == 24 && a.yt == 19 && !a.step(d, 24, 8, 18, 1, 400, 100, 0.016f, false));    // settles exactly
+    d.setCursor({0, 0});
+    CHECK(!a.step(d, 8, 8, 18, 1, 400, 100, 0.016f, true) && a.xl == 8);                     // snap
+    TextDocument other;
+    CHECK(!a.caret(other));                                                                  // belongs to the first document only
+    float lo = 0, hi = 2;
+    CHECK(!ui::CaretAnimator::chase(lo, hi, 5000, 5002, 0.016f, 400) && lo == 5000);         // far away: jump
+}
+
 }  // namespace
 
 void runCodeViewTests() {
@@ -111,4 +161,6 @@ void runCodeViewTests() {
     font.setSizes(15, 14);
     testCodeView(font);
     testMinimap(font);
+    testEditing();
+    testCaretAnimator();
 }

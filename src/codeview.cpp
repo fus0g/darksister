@@ -109,6 +109,64 @@ void CodeView::draw(Painter& p, TextDocument& d, const CodeStyle& st) const {
     if (afterGutter) afterGutter(first, last);
 }
 
+// ---------------------------------------------------------------- caret, clicks, selection
+
+bool CaretAnimator::chase(float& lo, float& hi, float tlo, float thi, float dt, float snapDist) {
+    const float travel = (tlo + thi) - (lo + hi);
+    if (std::abs(travel) * 0.5f > snapDist) { lo = tlo; hi = thi; return false; }
+    constexpr float rate = 32.0f;  // 1/seconds: ~95% of the way in about 90 ms
+    const float k = 1.0f - std::exp(-dt * rate);
+    lo += (tlo - lo) * k;
+    hi += (thi - hi) * k;
+    if (std::abs(tlo - lo) < 0.2f && std::abs(thi - hi) < 0.2f) { lo = tlo; hi = thi; return false; }
+    return true;
+}
+
+bool CaretAnimator::step(const TextDocument& d, float tx, float cellW, float lineH, float s, float textW, float editorH, float dt, bool snap) {
+    const float w = std::max(2.0f, std::round(1.6f * s));
+    const float ty = static_cast<float>(d.cursor.line) * lineH + 1;
+    const float tyb = ty + lineH - 2;
+    if (!init || doc != &d || cell != cellW || line != lineH || snap) {
+        xl = tx; xr = tx + w; yt = ty; yb = tyb; init = true; doc = &d; cell = cellW; line = lineH;
+        return false;
+    }
+    const bool mx = chase(xl, xr, tx, tx + w, dt, std::max(400.0f, textW * 1.5f));
+    const bool my = chase(yt, yb, ty, tyb, dt, std::max(200.0f, editorH * 1.2f));
+    return mx || my;
+}
+
+int ClickCounter::press(float x, float y, float scale) {
+    const auto now = std::chrono::steady_clock::now();
+    const bool near = std::abs(x - x_) < 4 * scale && std::abs(y - y_) < 4 * scale;
+    count_ = (near && now - time_ < std::chrono::milliseconds(450)) ? count_ % 3 + 1 : 1;
+    time_ = now;
+    x_ = x;
+    y_ = y;
+    return count_;
+}
+
+Pos posAtPoint(const TextDocument& d, const Rect& area, float textX, float lineH, float cell, float mx, float my, const std::function<int(int, float)>& dcolAt) {
+    const float y = my - area.y + std::round(d.scrollY);
+    const int line = std::clamp(static_cast<int>(std::floor(y / lineH)), 0, d.buf.lineCount() - 1);
+    const float x = mx - textX + std::round(d.scrollX);
+    const int dcol = dcolAt ? dcolAt(line, x) : std::max(0, static_cast<int>(std::floor(x / cell + 0.5f)));
+    return {line, byteColAt(d.buf.line(line), dcol, d.tabWidth)};
+}
+
+bool pressInText(TextDocument& d, Pos at, bool shift, ClickCounter& clicks, float mx, float my, float scale) {
+    switch (clicks.press(mx, my, scale)) {
+        case 1: d.setCursor(at, shift); return true;
+        case 2: { auto [a, e] = d.wordRange(at); d.select(a, e); return false; }
+        default: d.selectLine(at.line); return false;
+    }
+}
+
+void dragSelect(TextDocument& d, const Rect& area, float lineH, Pos at, float my) {
+    if (my < area.y) d.targetY -= lineH * 0.5f;   // auto-scroll while dragging above / below the text area
+    else if (my > area.bottom()) d.targetY += lineH * 0.5f;
+    d.setCursor(at, true);
+}
+
 // ---------------------------------------------------------------- minimap
 
 void Minimap::rebuild(TextDocument& d) {
