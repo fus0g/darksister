@@ -21,6 +21,7 @@ void runWidgetTests();
 void runDialogTests();
 void runControlsTests();
 void runPanelTests();
+void runSplitTests();
 void runFileTreeTests();
 void runCodeViewTests();
 
@@ -42,6 +43,7 @@ int main() {
     runDialogTests();
     runControlsTests();
     runPanelTests();
+    runSplitTests();
     runFileTreeTests();
     runCodeViewTests();
     if (failures == 0) std::println("all tests passed");

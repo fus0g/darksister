@@ -3,6 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.21.0] - 2026-12-09
+
+### Added
+- `darksister.splits`, from the Daemon IDE: `ui::SplitNode<T>` (a tree whose leaves hold your own pane type) with `layoutSplits`, `gapAt`, `dragGap`, `splitLeaf`, `pruneSplits`, `leavesOf` / `splitsOf`, and `dropZoneAt` / `dropZoneRect` for dragging a tab into a pane or onto an edge.
+
 ## [0.20.0] - 2026-12-09
 
 ### Added
