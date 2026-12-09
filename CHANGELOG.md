@@ -3,6 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.14.0] - 2026-12-09
+
+### Added
+- `darksister.dialog`, from the Daemon IDE: the parts of a modal dialog. `ui::dimBackdrop` and `ui::modalPanel` (centred, kept off the edges, swallows clicks), `ui::Hits` (hit regions of the frame with hover, topmost wins, double-click detection), and the controls `ui::button`, `ui::textField`, `ui::checkbox`, `ui::chip`, `ui::actionRow` and `ui::splitPanel`, coloured by a `ui::DialogStyle`.
+
 ## [0.13.0] - 2026-12-09
 
 ### Added
