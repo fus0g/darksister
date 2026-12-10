@@ -403,4 +403,46 @@ InstallResult install(std::string_view id, Progress& p) {
     return r;
 }
 
+
+bool canInstallPackages() { return findExecutable("pkexec").has_value(); }
+
+std::vector<std::string> packageCommand(const Status& s, const Distro& d) {
+    const auto it = s.tool.packages.find(d.manager);
+    if (it == s.tool.packages.end() || it->second.empty()) return {};
+    std::vector<std::string> a;
+    if (d.manager == "apt") a = {"apt-get", "install", "-y"};
+    else if (d.manager == "dnf") a = {"dnf", "install", "-y"};
+    else if (d.manager == "pacman") a = {"pacman", "-S", "--needed", "--noconfirm"};
+    else if (d.manager == "zypper") a = {"zypper", "--non-interactive", "install"};
+    else if (d.manager == "apk") a = {"apk", "add"};
+    else return {};
+    std::istringstream in(it->second);
+    for (std::string w; in >> w;) a.push_back(w);
+    return a;
+}
+
+InstallResult installPackages(const Status& s, const Distro& d, Progress& p) {
+    auto cmd = packageCommand(s, d);
+    if (cmd.empty()) return fail("No package is known for " + s.tool.name + " on this system");
+    if (!canInstallPackages()) return fail("pkexec is not installed; use the install command with your own terminal");
+    p.setPhase("Waiting for your password");
+    ProcessOptions o;
+    o.argv = {"pkexec"};
+    o.argv.insert(o.argv.end(), cmd.begin(), cmd.end());
+    o.mergeStderr = true;
+    p.setPhase("Installing with " + d.manager);
+    const auto r = Process::runCapture(o, 1'800'000);
+    if (!r.error.empty()) return fail(r.error);
+    if (r.exitCode == 126 || r.exitCode == 127) return fail("The password prompt was cancelled or is unavailable");
+    if (r.exitCode != 0) {
+        std::string tail = r.output;
+        while (!tail.empty() && std::isspace(static_cast<unsigned char>(tail.back()))) tail.pop_back();
+        if (const auto nl = tail.rfind('\n'); nl != std::string::npos) tail = tail.substr(nl + 1);
+        return fail("The package manager failed: " + tail);
+    }
+    InstallResult out;
+    out.ok = true;
+    return out;
+}
+
 }  // namespace darksister::toolchain

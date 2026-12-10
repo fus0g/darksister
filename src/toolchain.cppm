@@ -82,6 +82,12 @@ struct Progress {
 };
 struct InstallResult { bool ok = false; std::string error, version; };
 
+// Installing with the system's package manager through pkexec (a graphical password prompt, no terminal needed): for tools that
+// have no official binary to download. packageCommand() is the argv without pkexec (empty when the manager or package is unknown).
+bool canInstallPackages();                                   // pkexec is available
+std::vector<std::string> packageCommand(const Status& s, const Distro& d);
+InstallResult installPackages(const Status& s, const Distro& d, Progress& progress);
+
 // Blocking (run it on a worker thread): looks up the latest release, downloads, verifies, extracts and links the tool.
 InstallResult install(std::string_view toolId, Progress& progress);
 
