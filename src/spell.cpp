@@ -68,13 +68,48 @@ bool SpellChecker::start(const std::string& lang, bool tex, const std::string& p
             while (std::getline(in, w)) if (!w.empty() && w.find('\n') == std::string::npos) proc_->write("*" + w + "\n");
         }
     }
-    cache_.clear();
+    clearCache();
+    {
+        std::lock_guard lk(mu_);
+        quit_ = false;
+    }
+    worker_ = std::thread([this] { work(); });
     return true;
 }
 
 void SpellChecker::stop() {
-    if (proc_) { proc_->closeStdin(); proc_->terminate(true); proc_.reset(); }
-    cache_.clear();
+    {
+        std::lock_guard lk(mu_);
+        quit_ = true;
+    }
+    cv_.notify_all();
+    if (worker_.joinable() && worker_.get_id() != std::this_thread::get_id()) worker_.join();
+    {
+        std::lock_guard lk(procMu_);
+        if (proc_) { proc_->closeStdin(); proc_->terminate(true); proc_.reset(); }
+    }
+    clearCache();
+}
+
+void SpellChecker::work() {
+    for (;;) {
+        std::string line;
+        std::uint64_t epoch;
+        {
+            std::unique_lock lk(mu_);
+            cv_.wait(lk, [&] { return quit_ || !queue_.empty(); });
+            if (quit_) return;
+            line = std::move(queue_.back());   // the newest request first: it is what the user is looking at
+            queue_.pop_back();
+            epoch = epoch_;
+        }
+        auto misses = compute(line);
+        {
+            std::lock_guard lk(mu_);
+            if (epoch == epoch_) { cache_.emplace(line, std::move(misses)); pending_.erase(line); }
+        }
+        ++gen_;
+    }
 }
 
 // An answer is a few lines and then an empty line. The banner is a single line without one: it ends at the first newline.
@@ -108,13 +143,13 @@ std::string SpellChecker::query(const std::string& line) {
     return out;
 }
 
-const std::vector<SpellChecker::Miss>& SpellChecker::check(const std::string& line) {
-    static const std::vector<Miss> none;
-    if (!proc_ || line.find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\x80") == std::string::npos) return none;
-    if (const auto it = cache_.find(line); it != cache_.end()) return it->second;
-    if (cache_.size() > 6000) cache_.clear();
+std::vector<SpellChecker::Miss> SpellChecker::compute(const std::string& line) {
     std::vector<Miss> misses;
-    const std::string answer = query(line);
+    std::string answer;
+    {
+        std::lock_guard lk(procMu_);
+        answer = query(line);
+    }
     std::istringstream in(answer);
     std::string l;
     while (std::getline(in, l)) {
@@ -127,12 +162,45 @@ const std::vector<SpellChecker::Miss>& SpellChecker::check(const std::string& li
         else f >> off;
         if (off >= 1) misses.push_back({off - 1, static_cast<int>(word.size())});   // offsets count the leading '^'
     }
+    return misses;
+}
+
+static bool hasLetters(const std::string& line) { return line.find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\x80") != std::string::npos; }
+
+const std::vector<SpellChecker::Miss>& SpellChecker::check(const std::string& line) {
+    static const std::vector<Miss> none;
+    if (!proc_ || !hasLetters(line)) return none;
+    {
+        std::lock_guard lk(mu_);
+        if (const auto it = cache_.find(line); it != cache_.end()) return it->second;
+        if (cache_.size() > 6000) { cache_.clear(); ++epoch_; }
+    }
+    auto misses = compute(line);
+    std::lock_guard lk(mu_);
     return cache_.emplace(line, std::move(misses)).first->second;
+}
+
+bool SpellChecker::lookup(const std::string& line, std::vector<Miss>& out) {
+    out.clear();
+    if (!proc_ || !hasLetters(line)) return true;
+    std::lock_guard lk(mu_);
+    if (const auto it = cache_.find(line); it != cache_.end()) { out = it->second; return true; }
+    if (cache_.size() > 6000) { cache_.clear(); ++epoch_; }
+    if (pending_.insert(line).second) {
+        queue_.push_back(line);
+        if (queue_.size() > 400) { pending_.erase(queue_.front()); queue_.pop_front(); }   // scrolled far past: the oldest are of no interest
+        cv_.notify_one();
+    }
+    return false;
 }
 
 std::vector<std::string> SpellChecker::suggest(const std::string& word, std::size_t max) {
     std::vector<std::string> out;
-    const std::string answer = query(word);
+    std::string answer;
+    {
+        std::lock_guard lk(procMu_);
+        answer = query(word);
+    }
     std::istringstream in(answer);
     std::string l;
     while (std::getline(in, l)) {
@@ -163,8 +231,11 @@ void SpellChecker::add(const std::string& word) {
 
 void SpellChecker::ignore(const std::string& word) {
     if (!proc_ || word.empty()) return;
-    proc_->write("@" + word + "\n");   // '@' accepts the word for this session only
-    cache_.clear();
+    {
+        std::lock_guard lk(procMu_);
+        proc_->write("@" + word + "\n");   // '@' accepts the word for this session only
+    }
+    clearCache();
 }
 
 }  // namespace darksister
