@@ -6,6 +6,29 @@ import darksister.util;
 
 namespace darksister::ui {
 
+std::string Painter::fit(std::string_view t, float maxW) {
+    if (width(t) <= maxW) return std::string(t);
+    if (maxW <= 0) return {};
+    return font.uiEllipsize(t, maxW);
+}
+
+std::vector<std::string> Painter::wrap(std::string_view t, float maxW) {
+    std::vector<std::string> lines;
+    std::string cur;
+    std::size_t i = 0;
+    while (i < t.size()) {
+        const std::size_t sp = t.find(' ', i);
+        const std::string_view word = t.substr(i, sp == std::string_view::npos ? std::string_view::npos : sp - i);
+        i = sp == std::string_view::npos ? t.size() : sp + 1;
+        if (word.empty()) continue;
+        const std::string next = cur.empty() ? std::string(word) : cur + ' ' + std::string(word);
+        if (!cur.empty() && width(next) > maxW) { lines.push_back(std::move(cur)); cur = std::string(word); }
+        else cur = next;
+    }
+    if (!cur.empty() || lines.empty()) lines.push_back(std::move(cur));
+    return lines;
+}
+
 float Painter::labelRight(float xRight, float rowY, float rowH, std::string_view t, Color c) {
     const float w = width(t);
     label(xRight - w, rowY, rowH, t, c);

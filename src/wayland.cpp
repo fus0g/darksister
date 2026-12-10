@@ -71,7 +71,8 @@ std::expected<void, std::string> Window::create(std::string_view title, int widt
     if (decoration_mgr_) {
         decoration_ = zxdg_decoration_manager_v1_get_toplevel_decoration(decoration_mgr_, toplevel_);
         zxdg_toplevel_decoration_v1_add_listener(decoration_, &decorationListener(), this);
-        zxdg_toplevel_decoration_v1_set_mode(decoration_, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+        // The program draws its own title bar; a compositor that still insists on decorating says so in configure and the layout adapts.
+        zxdg_toplevel_decoration_v1_set_mode(decoration_, ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
     }
     if (data_mgr_ && seat_) {
         data_device_ = wl_data_device_manager_get_data_device(data_mgr_, seat_);

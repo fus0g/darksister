@@ -49,6 +49,11 @@ struct Painter {
     // A floating panel (menus, tooltips, popups): a soft shadow, a light rim and a translucent body that the renderer blurs.
     void glassPanel(const Rect& r, float radius);
 
+    // `t` cut to fit in maxW with an ellipsis ("" when even that does not fit).
+    std::string fit(std::string_view t, float maxW);
+    // `t` broken at spaces into lines no wider than maxW (a single word wider than that stays on its own line).
+    std::vector<std::string> wrap(std::string_view t, float maxW);
+
     // A scrollbar thumb from scrollThumb().
     void scrollbar(const Rect& thumb) { fill(thumb, theme.scrollbar, thumb.w / 2); }
 };

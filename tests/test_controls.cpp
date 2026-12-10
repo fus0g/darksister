@@ -106,6 +106,26 @@ void testPromptBar(FontAtlas& font) {
     CHECK(inputs[1].first.x > 16 && inputs[1].first.x > inputs[0].first.x);          // the longer label pushes the field right
 }
 
+void testTextFit(FontAtlas& font) {
+    const ui::Theme theme;
+    DrawList dl;
+    ui::Painter p{dl, font, 1.0f, theme};
+    const std::string text = "Download what Daemon can fetch, or use your package manager";
+    const float full = p.width(text);
+    CHECK(p.fit(text, full + 1) == text);
+    const std::string cut = p.fit(text, full / 2);
+    CHECK(cut.size() < text.size() && p.width(cut) <= full / 2 + 0.5f && cut != text);
+    CHECK(p.fit(text, 0).empty());
+    const auto lines = p.wrap(text, full / 2 + 20);
+    CHECK(lines.size() >= 2);
+    for (const auto& l : lines) CHECK(p.width(l) <= full / 2 + 20 + 0.5f);
+    std::string joined;
+    for (const auto& l : lines) joined += (joined.empty() ? "" : " ") + l;
+    CHECK(joined == text);                                           // nothing lost, only broken at spaces
+    CHECK(p.wrap("supercalifragilistic", 5).size() == 1);            // a long word stays whole
+    CHECK(p.wrap("", 100).size() == 1 && p.wrap("a b", 1000).size() == 1);
+}
+
 void testPanelParts(FontAtlas& font) {
     const ui::Theme theme;
     DrawList dl;
@@ -136,4 +156,5 @@ void runControlsTests() {
     testPopup(font);
     testPromptBar(font);
     testPanelParts(font);
+    testTextFit(font);
 }

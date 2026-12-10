@@ -54,7 +54,7 @@ const Lang* langForPath(std::string_view path);
 
 namespace detail {
 
-enum : std::uint8_t { StNormal = 0, StBlock = 1, StTripleD = 2, StTripleS = 3, StBacktick = 4, StRaw = 5, StMathBracket = 6, StMathDollar = 7 };
+enum LineState : std::uint8_t { StNormal = 0, StBlock = 1, StTripleD = 2, StTripleS = 3, StBacktick = 4, StRaw = 5, StMathBracket = 6, StMathDollar = 7 };
 
 // A raw string literal in progress. The line state is `StRaw | inner << 8 | ctx << 16`: `inner` is the state of the embedded
 // language (a GLSL block comment), `ctx` indexes the table of raw strings a Highlighter keeps.
