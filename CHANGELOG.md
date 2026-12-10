@@ -12,6 +12,12 @@ uses [Semantic Versioning](https://semver.org/); while the major version is 0, a
 - The line-state enum of `darksister.syntax` is named, so a program can re-export its enumerators with `using` on GCC 15 (an unnamed enum has no linkage there).
 - The window now asks the compositor for client-side decorations. It asked for server-side ones, so compositors that offer the protocol (COSMIC, KDE, wlroots) drew their own title bar and the program's own title bar disappeared. A compositor that still decorates the window is handled as before.
 
+## [0.24.0] - 2026-12-10
+
+### Added
+- `darksister.git`: thin git integration over the `git` binary (status, line diff, blame, history with graph data, branches, stage/unstage/discard/commit, fetch/pull/push).
+- `darksister.projsearch`: project-wide find and replace (matcher with case/word/regex, include/exclude globs, git-aware file listing, replace in text and files). `std::regex` lives in a plain translation unit (`regexbridge.cpp`) because GCC 15 cannot instantiate it from `import std`.
+
 ## [0.23.1] - 2026-12-10
 
 ### Changed

@@ -146,6 +146,8 @@ target_sources(darksister
     src/synctex.cppm
     src/spell.cppm
     src/search.cppm
+    src/git.cppm
+    src/projsearch.cppm
     src/filedialog.cppm
     src/x11.cppm
     src/x11window.cppm
@@ -185,6 +187,9 @@ target_sources(darksister
     src/synctex.cpp
     src/spell.cpp
     src/search.cpp
+    src/git.cpp
+    src/projsearch.cpp
+    src/regexbridge.cpp
     src/filedialog.cpp
     src/x11.cpp
     src/x11window.cpp
