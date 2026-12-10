@@ -26,6 +26,7 @@ void runFileTreeTests();
 void runCodeViewTests();
 void runTexTests();
 void runSpellTests();
+void runGitTests();
 
 int main() {
     runUtilTests();
@@ -50,6 +51,7 @@ int main() {
     runCodeViewTests();
     runTexTests();
     runSpellTests();
+    runGitTests();
     if (failures == 0) std::println("all tests passed");
     return failures == 0 ? 0 : 1;
 }

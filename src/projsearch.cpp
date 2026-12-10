@@ -6,10 +6,12 @@ import darksister.util;
 import darksister.process;
 namespace fs = std::filesystem;
 
+extern "C++" {   // not attached to the module: these live in regexbridge.cpp, an ordinary translation unit
 namespace darksister::rx {
 struct Found { int pos, len; std::string repl; };
 std::shared_ptr<void> compile(const std::string& pattern, bool icase, std::string& error);
 void findAll(const void* re, std::string_view line, const std::string& format, bool wantRepl, std::size_t limit, std::vector<Found>& out);
+}
 }
 
 namespace darksister::projsearch {
