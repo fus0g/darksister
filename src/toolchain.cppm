@@ -73,6 +73,15 @@ bool canDownload(std::string_view toolId);
 struct Asset { std::string name, url, sha256, tag; long long size = 0; };
 std::optional<Asset> pickAsset(const Source& src, std::string_view releaseJson, std::string_view arch);
 
+// A GitHub release document as plain data (what the update module needs). nullopt when it is not JSON or has no tag.
+struct ReleaseInfo {
+    struct File { std::string name, url, digest; long long size = 0; };
+    std::string tag, body, page;
+    bool draft = false, prerelease = false;
+    std::vector<File> files;
+};
+std::optional<ReleaseInfo> parseReleaseJson(std::string_view json);
+
 struct Progress {
     std::atomic<long long> done{0}, total{0};
     std::mutex mutex;

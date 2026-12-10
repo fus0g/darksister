@@ -3,25 +3,32 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
-## [0.24.0] - 2026-12-10
+## [0.26.0] - 2026-12-10
 
 ### Added
-- `ui::Painter::fit` (text cut to a width with an ellipsis) and `ui::Painter::wrap` (text broken at spaces into lines of at most a width).
+- `darksister.update`: finding out whether a newer release exists on GitHub and installing it the way this copy was installed (deb, rpm, Arch, Slackware, Void, snap, Flatpak, AppImage, portable archive). Detection of the install format, the release document, file names, install commands, SHA-256 verification (a release without a published digest is refused), downloads only from the program's own repository. A program calls `update::configure` once with its names.
+- `toolchain::installPackages`: installs a tool with the system package manager through a graphical password prompt (`pkexec`), for tools that publish no binary.
+- `toolchain::parseReleaseJson`: a GitHub release document as plain data.
+- `SpellChecker::lookup` and `generation()`: spelling answers come from a worker thread and `lookup` never waits for hunspell.
 
 ### Fixed
-- The line-state enum of `darksister.syntax` is named, so a program can re-export its enumerators with `using` on GCC 15 (an unnamed enum has no linkage there).
-- The window now asks the compositor for client-side decorations. It asked for server-side ones, so compositors that offer the protocol (COSMIC, KDE, wlroots) drew their own title bar and the program's own title bar disappeared. A compositor that still decorates the window is handled as before.
-
-## [0.24.0] - 2026-12-10
-
-### Added
-- `darksister.git`: thin git integration over the `git` binary (status, line diff, blame, history with graph data, branches, stage/unstage/discard/commit, fetch/pull/push).
-- `darksister.projsearch`: project-wide find and replace (matcher with case/word/regex, include/exclude globs, git-aware file listing, replace in text and files). `std::regex` lives in a plain translation unit (`regexbridge.cpp`) because GCC 15 cannot instantiate it from `import std`.
+- Drawing a screen of text no longer stops for every line hunspell has not checked yet (scrolling a very large file took seconds per frame).
 
 ## [0.25.0] - 2026-12-10
 
 ### Added
 - `darksister.toolchain`: describes the external programs an application drives, detects them and their versions, downloads those that publish Linux binaries on GitHub (SHA-256 verified against the digest GitHub publishes, kept in `~/.local/share/<app>/tools`, nothing system-wide), and builds the package-manager command for the rest.
+
+## [0.24.0] - 2026-12-10
+
+### Added
+- `ui::Painter::fit` (text cut to a width with an ellipsis) and `ui::Painter::wrap` (text broken at spaces into lines of at most a width).
+- `darksister.git`: thin git integration over the `git` binary (status, line diff, blame, history with graph data, branches, stage/unstage/discard/commit, fetch/pull/push).
+- `darksister.projsearch`: project-wide find and replace (matcher with case/word/regex, include/exclude globs, git-aware file listing, replace in text and files). `std::regex` lives in a plain translation unit (`regexbridge.cpp`) because GCC 15 cannot instantiate it from `import std`.
+
+### Fixed
+- The line-state enum of `darksister.syntax` is named, so a program can re-export its enumerators with `using` on GCC 15 (an unnamed enum has no linkage there).
+- The window now asks the compositor for client-side decorations. It asked for server-side ones, so compositors that offer the protocol (COSMIC, KDE, wlroots) drew their own title bar and the program's own title bar disappeared. A compositor that still decorates the window is handled as before.
 
 ## [0.23.1] - 2026-12-10
 

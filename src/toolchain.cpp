@@ -71,7 +71,7 @@ struct JP {
             }
         }
         if (c == '"') { out.kind = J::Str; return string(out.str); }
-        if (s.substr(i, 4) == "true") { i += 4; out.kind = J::Bool; return true; }
+        if (s.substr(i, 4) == "true") { i += 4; out.kind = J::Bool; out.num = 1; return true; }
         if (s.substr(i, 5) == "false") { i += 5; out.kind = J::Bool; return true; }
         if (s.substr(i, 4) == "null") { i += 4; return true; }
         const std::size_t st = i;
@@ -261,6 +261,21 @@ static const Source* sourceOf(std::string_view id) {
 bool canDownload(std::string_view id) {
     const Source* s = sourceOf(id);
     return s && !toolsRoot().empty() && std::ranges::contains(s->arches, machineArch());
+}
+
+std::optional<ReleaseInfo> parseReleaseJson(std::string_view json) {
+    J root;
+    JP p{json};
+    if (!p.parse(root) || root.kind != J::Obj || root.at("tag_name").kind != J::Str) return std::nullopt;
+    ReleaseInfo r;
+    r.tag = root.at("tag_name").str;
+    r.body = root.at("body").str;
+    r.page = root.at("html_url").str;
+    r.draft = root.at("draft").kind == J::Bool && root.at("draft").num != 0;
+    r.prerelease = root.at("prerelease").kind == J::Bool && root.at("prerelease").num != 0;
+    for (const J& a : root.at("assets").arr)
+        r.files.push_back({a.at("name").str, a.at("browser_download_url").str, a.at("digest").str, static_cast<long long>(a.at("size").num)});
+    return r;
 }
 
 std::optional<Asset> pickAsset(const Source& src, std::string_view releaseJson, std::string_view arch) {
