@@ -101,19 +101,55 @@ void PdfPages::close() {
     if (!tmpDir_.empty()) { std::error_code ec; fs::remove_all(tmpDir_, ec); tmpDir_.clear(); }
 }
 
+// Starts a render of the page at this width. An older render of the same page (another width) is dropped: nobody wants it any more.
+void PdfPages::request(int page, int px, bool preview) {
+    for (std::size_t i = 0; i < jobs_.size();) {
+        if (jobs_[i].page == page && jobs_[i].px != px) {
+            jobs_[i].proc->terminate(true);
+            std::error_code ec;
+            fs::remove(jobs_[i].outRoot + ".ppm", ec);
+            jobs_.erase(jobs_.begin() + static_cast<std::ptrdiff_t>(i));
+        } else ++i;
+    }
+    std::erase_if(queue_, [&](const Want& w) { return w.page == page; });
+    queue_.push_back({page, px, preview});
+    startNext();
+}
+
+// A sheet is drawn from the newest picture of the page, scaled to the size on screen, so a changing size never shows a blank sheet.
+// What decides when to render again:
+//  - no picture yet: at once. Wide pages first get a quarter-area preview (a few milliseconds), then the full one;
+//  - a recompiled document (stale) or a preview still on screen: at once;
+//  - another width: only after it stayed the same for 140 ms (dragging a divider asks for a new width every frame, and starting a
+//    process for each would starve the editor), and only when the picture would look soft: more than 5% too small, or less than
+//    55% of the size on screen drawn down.
 std::optional<PdfPages::Shown> PdfPages::get(PictureCache& cache, int page, int px) {
     if (page < 0 || page >= count()) return std::nullopt;
     px = quantise(px);
     Entry& e = entries_[page];
     const bool have = e.key != 0 && cache.has(e.key);
-    if (!have || e.px != px || e.stale) {
-        const bool inFlight = std::ranges::any_of(jobs_, [&](const Job& j) { return j.page == page && j.px == px; });
-        const bool queued = std::ranges::any_of(queue_, [&](const Want& w) { return w.page == page && w.px == px; });
-        if (!inFlight && !queued) {
-            std::erase_if(queue_, [&](const Want& w) { return w.page == page; });   // an older size of this page is no longer wanted
-            queue_.push_back({page, px});
+    const bool inFlightOrQueued = std::ranges::any_of(jobs_, [&](const Job& j) { return j.page == page; }) || std::ranges::any_of(queue_, [&](const Want& w) { return w.page == page; });
+    const auto now = Clock::now();
+    if (!have) {
+        const bool exact = std::ranges::any_of(jobs_, [&](const Job& j) { return j.page == page && !j.preview; }) || std::ranges::any_of(queue_, [&](const Want& w) { return w.page == page && !w.preview; });
+        if (!inFlightOrQueued) {
+            if (px >= 640) request(page, quantise(px / 2), true);   // the quick look first
+            queue_.push_back({page, px, false});
             startNext();
-        }
+        } else if (!exact) { queue_.push_back({page, px, false}); startNext(); }
+    } else {
+        const bool soft = e.px < px * 100 / 105 || e.px * 55 / 100 > px;
+        if (e.stale || e.preview) {
+            const bool wanted = std::ranges::any_of(jobs_, [&](const Job& j) { return j.page == page && j.px == px; }) || std::ranges::any_of(queue_, [&](const Want& w) { return w.page == page && w.px == px; });
+            if (!wanted) request(page, px, false);
+        } else if (soft) {
+            if (e.wantPx != px) { e.wantPx = px; e.wantSince = now; }
+            const auto ready = e.wantSince + std::chrono::milliseconds(140);
+            if (now >= ready) {
+                const bool wanted = std::ranges::any_of(jobs_, [&](const Job& j) { return j.page == page && j.px == px; }) || std::ranges::any_of(queue_, [&](const Want& w) { return w.page == page && w.px == px; });
+                if (!wanted) request(page, px, false);
+            } else settleUntil_ = std::max(settleUntil_, ready);
+        } else e.wantPx = 0;
     }
     if (!have) return std::nullopt;
     return Shown{e.key, e.w, e.h};
@@ -134,11 +170,12 @@ void PdfPages::startNext() {
         (void)hPt;
         const double dpi = std::clamp(static_cast<double>(w.px) / (static_cast<double>(wPt) / 72.0), 20.0, 800.0);
         Job j;
-        j.page = w.page; j.px = w.px;
+        j.page = w.page; j.px = w.px; j.preview = w.preview;
         j.outRoot = std::format("{}/p{}-{}", tmpDir_, w.page, nextKey_++);
         ProcessOptions o;
         o.argv = {"pdftoppm", "-r", std::format("{:.2f}", dpi), "-f", std::to_string(w.page + 1), "-l", std::to_string(w.page + 1), "-singlefile", path_, j.outRoot};
         o.mergeStderr = false;
+        o.niceLevel = 4;   // the editor stays responsive while pages render
         j.proc = std::make_unique<Process>();
         if (!j.proc->start(o)) continue;
         jobs_.push_back(std::move(j));
@@ -154,11 +191,11 @@ bool PdfPages::poll(PictureCache& cache) {
         const std::string file = j.outRoot + ".ppm";
         if (*code == 0) {
             if (auto data = readFile(file)) {
-                if (auto img = decodePpm(*data)) {
+                if (auto img = decodePpm(*data); img && !(j.preview && entries_[j.page].key && !entries_[j.page].preview && !entries_[j.page].stale && entries_[j.page].px >= j.px)) {   // a late preview must not replace the full picture
                     Entry& e = entries_[j.page];
                     if (e.key) cache.erase(e.key);
                     e.key = nextKey_++ | (owner_ << 48);
-                    e.px = j.px; e.w = img->w; e.h = img->h; e.stale = false;
+                    e.px = j.px; e.w = img->w; e.h = img->h; e.stale = false; e.preview = j.preview; e.wantPx = 0;
                     cache.put(e.key, std::move(*img));
                     changed = true;
                 }

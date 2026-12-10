@@ -30,7 +30,7 @@ std::optional<std::string> gunzip(std::span<const std::uint8_t> gz, std::size_t 
 
 class ImageAtlas {
 public:
-    static constexpr int Size = 2048;
+    static constexpr int Size = 4096;   // room for several full-width pages at once (a smaller atlas overflowed and was repacked every frame)
 
     struct Region {
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;

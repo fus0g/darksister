@@ -40,18 +40,22 @@ public:
     // Collects finished renders into the cache. True when a page changed (redraw).
     bool poll(PictureCache& cache);
     // Something is being rendered: poll again soon.
-    bool busy() const { return !jobs_.empty() || !queue_.empty(); }
+    // (also while a size change is settling: the next render waits until the size has stopped moving, then `busy()` ends)
+    bool busy() const { return !jobs_.empty() || !queue_.empty() || std::chrono::steady_clock::now() < settleUntil_ + std::chrono::milliseconds(80); }
     // Pages that nobody asked for since the last call are forgotten (their pictures are dropped) except `keep`.
     void trim(PictureCache& cache, const std::vector<int>& keep);
 
 private:
-    struct Entry { PictureCache::Key key = 0; int px = 0; int w = 0, h = 0; bool stale = false; };
+    using Clock = std::chrono::steady_clock;
+    struct Entry { PictureCache::Key key = 0; int px = 0; int w = 0, h = 0; bool stale = false; bool preview = false; int wantPx = 0; Clock::time_point wantSince{}; };
     struct Job {
         int page = 0, px = 0;
+        bool preview = false;
         std::unique_ptr<Process> proc;
         std::string outRoot;
     };
-    struct Want { int page, px; };
+    struct Want { int page, px; bool preview = false; };
+    void request(int page, int px, bool preview);
     void startNext();
     void cancelAll();
     std::string path_;
@@ -62,6 +66,7 @@ private:
     std::uint64_t nextKey_ = 1, owner_ = 0;
     std::string tmpDir_;
     int generation_ = 0;
+    Clock::time_point settleUntil_{};
 };
 
 // The scrolling column of pages.

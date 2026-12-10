@@ -12,6 +12,12 @@ uses [Semantic Versioning](https://semver.org/); while the major version is 0, a
 - The line-state enum of `darksister.syntax` is named, so a program can re-export its enumerators with `using` on GCC 15 (an unnamed enum has no linkage there).
 - The window now asks the compositor for client-side decorations. It asked for server-side ones, so compositors that offer the protocol (COSMIC, KDE, wlroots) drew their own title bar and the program's own title bar disappeared. A compositor that still decorates the window is handled as before.
 
+## [0.23.1] - 2026-12-10
+
+### Changed
+- `darksister.pdf`: resizing a PDF view no longer starts a `pdftoppm` per intermediate width. A page is drawn from its newest picture, scaled, and re-rendered only once the width has been steady for 140 ms and the picture would look soft; superseded renders are cancelled; first renders of wide pages show a quarter-area preview at once; render processes run at lower priority.
+- `ImageAtlas::Size` is 4096 (was 2048): several full-width pages fit at once, where the old atlas overflowed and was repacked every frame.
+
 ## [0.23.0] - 2026-12-09
 
 ### Added
