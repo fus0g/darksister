@@ -18,6 +18,11 @@ uses [Semantic Versioning](https://semver.org/); while the major version is 0, a
 - `darksister.git`: thin git integration over the `git` binary (status, line diff, blame, history with graph data, branches, stage/unstage/discard/commit, fetch/pull/push).
 - `darksister.projsearch`: project-wide find and replace (matcher with case/word/regex, include/exclude globs, git-aware file listing, replace in text and files). `std::regex` lives in a plain translation unit (`regexbridge.cpp`) because GCC 15 cannot instantiate it from `import std`.
 
+## [0.25.0] - 2026-12-10
+
+### Added
+- `darksister.toolchain`: describes the external programs an application drives, detects them and their versions, downloads those that publish Linux binaries on GitHub (SHA-256 verified against the digest GitHub publishes, kept in `~/.local/share/<app>/tools`, nothing system-wide), and builds the package-manager command for the rest.
+
 ## [0.23.1] - 2026-12-10
 
 ### Changed
