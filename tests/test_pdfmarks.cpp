@@ -60,6 +60,9 @@ void runPdfLayoutTests() {
 
 void runPdfMarksTests() {
     runPdfLayoutTests();
+    PdfText caps;   // "INTRODUCTION" in small capitals arrives as two touching words
+    caps.parse("<page width=\"600\" height=\"800\"><word xMin=\"50\" yMin=\"10\" xMax=\"54\" yMax=\"20\">I.</word><word xMin=\"60\" yMin=\"10\" xMax=\"64\" yMax=\"20\">I</word><word xMin=\"64.1\" yMin=\"11.5\" xMax=\"110\" yMax=\"19.5\">NTRODUCTION</word></page>");
+    CHECK(caps.rangeText(0, 2) == "I. INTRODUCTION");
     PdfText t;
     t.parse(page({"the quick brown fox", "jumps over the dog"}));
     CHECK(t.wordCount() == 8);

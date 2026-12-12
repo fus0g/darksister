@@ -616,7 +616,10 @@ std::string PdfText::rangeText(int a, int b) const {
         if (i > a) {
             const Word& p = words_[static_cast<std::size_t>(i - 1)];
             if (w.para) out += "\n\n";
-            else if (p.line == w.line) out += ' ';
+            else if (p.line == w.line) {
+                // small capitals and other changes of size split a word into pieces that touch
+                if (w.x0 - p.x1 > 0.12f * std::max(p.y1 - p.y0, w.y1 - w.y0)) out += ' ';
+            }
             else {   // the next line of the same paragraph
                 std::size_t mark = 0;   // length of a hyphen the line ends with
                 for (const std::string_view h : {"-", "\u2010", "\u00AD"}) if (p.text.size() > h.size() && p.text.ends_with(h)) mark = h.size();
