@@ -406,9 +406,9 @@ bool sameLine(const PdfText::Word& a, const PdfText::Word& b) {
 int PdfText::wordAt(int page, float x, float y, bool nearest) const {
     int best = -1;
     float bestD = 1e30f;
-    for (std::size_t i = 0; i < words_.size(); ++i) {
+    const auto onPage = std::ranges::equal_range(words_, page, {}, &Word::page);   // words are stored page by page
+    for (auto i = static_cast<std::size_t>(onPage.begin() - words_.begin()), end = static_cast<std::size_t>(onPage.end() - words_.begin()); i < end; ++i) {
         const Word& w = words_[i];
-        if (w.page != page) continue;
         const float dx = std::max({w.x0 - x, 0.0f, x - w.x1}), dy = std::max({w.y0 - y, 0.0f, y - w.y1});
         if (dx == 0 && dy == 0) return static_cast<int>(i);
         const float d = dy * 8 + dx;   // the same line wins over a closer word above or below
