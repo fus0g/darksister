@@ -335,7 +335,8 @@ std::optional<Asset> pickAsset(const Release& r, Format f, std::string_view arch
 }
 
 bool allowedUrl(std::string_view url, std::string_view overrideApi) {
-    if (url.starts_with(repoUrl())) return true;
+    // GitHub owner and repository names ignore case, and download addresses carry the spelling the repository has today
+    if (lower(std::string(url)).starts_with(lower(repoUrl()))) return true;
     if (!overrideApi.empty()) {
         const std::string origin = originOf(overrideApi);
         return !origin.empty() && url.starts_with(origin + "/");

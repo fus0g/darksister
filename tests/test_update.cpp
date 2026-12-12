@@ -12,6 +12,10 @@ void runUpdateTests() {
     darksister::update::configure({.name = "Syrax", .id = "syrax", .repo = "fus0g/syrax", .package = "syrax", .appImage = "Syrax",
                                    .flatpakId = "io.github.fus0g.syrax", .envPrefix = "SYRAX", .gentooDir = "/opt/syrax/", .gentooPackage = "app-text/syrax", .guixPackage = "syrax"});
     namespace fs = std::filesystem;
+    // a repository renamed only in its capitals stays the same repository
+    CHECK(up::allowedUrl("https://github.com/fus0g/Syrax/releases/download/v1.0.0/x.deb", ""));
+    CHECK(up::allowedUrl("https://github.com/fus0g/syrax/releases/download/v1.0.0/x.deb", ""));
+    CHECK(!up::allowedUrl("https://github.com/fus0g/syrax-other/releases/download/v1.0.0/x.deb", ""));
     // versions
     CHECK(up::parseVersion("v0.18.0").valid && up::parseVersion("0.18.0+3f2a1bc").valid && up::parseVersion("0.19.0-rc1").pre);
     CHECK(!up::parseVersion("").valid && !up::parseVersion("abc").valid && !up::parseVersion("1").valid && !up::parseVersion("1.2.3x").valid);
