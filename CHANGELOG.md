@@ -3,6 +3,12 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.27.0] - 2026-12-12
+
+### Added
+- `pdf`: `PdfText` numbers its words and answers for selections (`wordAt`, `rangeRects`, `rangeText`).
+- `pdfmarks`: highlight, underline, strike-through, box and note markings on a PDF, stored in a file of their own and re-attached to their words after the document changes.
+
 ## [0.26.0] - 2026-12-10
 
 ### Added

@@ -372,24 +372,82 @@ bool PdfText::load(const std::string& path) {
     o.mergeStderr = false;
     const auto r = Process::runCapture(o, 20000);
     if (!r.error.empty() || r.exitCode != 0) return false;
+    parse(r.output);
+    path_ = path;
+    return true;
+}
+
+void PdfText::parse(std::string_view x) {
+    words_.clear();
     int page = -1;
-    const std::string& x = r.output;
-    for (std::size_t i = 0; (i = x.find('<', i)) != std::string::npos;) {
+    for (std::size_t i = 0; (i = x.find('<', i)) != std::string_view::npos;) {
         const auto close = x.find('>', i);
-        if (close == std::string::npos) break;
-        const std::string_view tag(x.data() + i, close - i + 1);
+        if (close == std::string_view::npos) break;
+        const std::string_view tag = x.substr(i, close - i + 1);
         if (tag.starts_with("<page ")) ++page;
         else if (tag.starts_with("<word ")) {
             const auto end = x.find("</word>", close);
-            if (end == std::string::npos) break;
-            words_.push_back({page, attr(tag, "xMin"), attr(tag, "yMin"), attr(tag, "xMax"), attr(tag, "yMax"), unescapeXml(std::string_view(x).substr(close + 1, end - close - 1))});
+            if (end == std::string_view::npos) break;
+            words_.push_back({page, attr(tag, "xMin"), attr(tag, "yMin"), attr(tag, "xMax"), attr(tag, "yMax"), unescapeXml(x.substr(close + 1, end - close - 1))});
             i = end + 7;
             continue;
         }
         i = close + 1;
     }
-    path_ = path;
-    return true;
+}
+
+namespace {
+bool sameLine(const PdfText::Word& a, const PdfText::Word& b) {
+    const float overlap = std::min(a.y1, b.y1) - std::max(a.y0, b.y0);
+    return a.page == b.page && overlap > 0.5f * std::min(a.y1 - a.y0, b.y1 - b.y0) && b.x0 >= a.x0;
+}
+}  // namespace
+
+int PdfText::wordAt(int page, float x, float y, bool nearest) const {
+    int best = -1;
+    float bestD = 1e30f;
+    for (std::size_t i = 0; i < words_.size(); ++i) {
+        const Word& w = words_[i];
+        if (w.page != page) continue;
+        const float dx = std::max({w.x0 - x, 0.0f, x - w.x1}), dy = std::max({w.y0 - y, 0.0f, y - w.y1});
+        if (dx == 0 && dy == 0) return static_cast<int>(i);
+        const float d = dy * 8 + dx;   // the same line wins over a closer word above or below
+        if (d < bestD) { bestD = d; best = static_cast<int>(i); }
+    }
+    return nearest ? best : -1;
+}
+
+std::vector<PdfText::Hit> PdfText::rangeRects(int a, int b) const {
+    std::vector<Hit> out;
+    if (words_.empty()) return out;
+    a = std::clamp(a, 0, wordCount() - 1);
+    b = std::clamp(b, 0, wordCount() - 1);
+    if (a > b) std::swap(a, b);
+    for (int i = a; i <= b; ++i) {
+        const Word& w = words_[static_cast<std::size_t>(i)];
+        if (i > a && sameLine(words_[static_cast<std::size_t>(i - 1)], w)) {
+            Hit& h = out.back();
+            const float y0 = std::min(h.y, w.y0), y1 = std::max(h.y + h.h, w.y1);
+            h.w = w.x1 - h.x;
+            h.y = y0;
+            h.h = y1 - y0;
+        } else out.push_back({w.page, w.x0, w.y0, w.x1 - w.x0, w.y1 - w.y0});
+    }
+    return out;
+}
+
+std::string PdfText::rangeText(int a, int b) const {
+    std::string out;
+    if (words_.empty()) return out;
+    a = std::clamp(a, 0, wordCount() - 1);
+    b = std::clamp(b, 0, wordCount() - 1);
+    if (a > b) std::swap(a, b);
+    for (int i = a; i <= b; ++i) {
+        const Word& w = words_[static_cast<std::size_t>(i)];
+        if (i > a) out += sameLine(words_[static_cast<std::size_t>(i - 1)], w) ? ' ' : '\n';
+        out += w.text;
+    }
+    return out;
 }
 
 std::vector<PdfText::Hit> PdfText::search(std::string_view needle, bool matchCase, std::vector<int>* group) const {

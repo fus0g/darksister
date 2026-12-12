@@ -118,8 +118,20 @@ public:
     // `group` receives, for each hit, the index of the match it belongs to.
     std::vector<Hit> search(std::string_view needle, bool matchCase, std::vector<int>* group = nullptr) const;
     int matchCount(std::string_view needle, bool matchCase) const;
-private:
+
+    // ---- selecting. Words are numbered in reading order; a selection is a range of them (both ends included).
     struct Word { int page = 0; float x0 = 0, y0 = 0, x1 = 0, y1 = 0; std::string text; };
+    int wordCount() const { return static_cast<int>(words_.size()); }
+    const Word& word(int i) const { return words_.at(static_cast<std::size_t>(i)); }
+    // The word under a point of a page (points from the top-left); with `nearest`, else the closest one on that page. -1: none.
+    int wordAt(int page, float x, float y, bool nearest = false) const;
+    // One rectangle per line covered by the range.
+    std::vector<Hit> rangeRects(int a, int b) const;
+    // The text of the range: words joined by spaces, lines by newlines.
+    std::string rangeText(int a, int b) const;
+    // Parses the output of `pdftotext -bbox` (load() does this; public for tests).
+    void parse(std::string_view bbox);
+private:
     std::vector<Word> words_;
     std::string path_;
 };
