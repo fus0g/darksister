@@ -377,6 +377,181 @@ bool PdfText::load(const std::string& path) {
     return true;
 }
 
+namespace {
+
+// Typeset ligatures as the letters they stand for, so that copied and searched text is ordinary text.
+std::string expandLigatures(std::string s) {
+    constexpr std::pair<std::string_view, std::string_view> kLig[] = {{"\uFB00", "ff"}, {"\uFB01", "fi"}, {"\uFB02", "fl"}, {"\uFB03", "ffi"}, {"\uFB04", "ffl"}};
+    for (const auto& [from, to] : kLig)
+        for (std::size_t p = s.find(from); p != std::string::npos; p = s.find(from, p + to.size())) s.replace(p, from.size(), to);
+    return s;
+}
+
+// ---- page layout. `pdftotext` reports a two-column page row by row, both columns in one line, so the reading order is worked out
+// here: a vertical strip that (almost) no row has a word on separates two columns, rows are cut there, and a row that does cross it
+// (a title, a wide heading) divides the columns into bands read one after the other. The space between the columns can be hardly
+// wider than the space between two words, so it is found from all the rows together and not row by row.
+using Word = PdfText::Word;
+using Row = std::vector<Word>;   // words on one baseline, left to right
+struct Line { std::vector<Word> words; float x0 = 0, y0 = 0, x1 = 0, y1 = 0, h = 0; int block = 0; };
+
+float median(std::vector<float> v) {
+    if (v.empty()) return 0;
+    std::ranges::nth_element(v, v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2));
+    return v[v.size() / 2];
+}
+bool onOneLine(const Word& a, const Word& b) { return std::min(a.y1, b.y1) - std::max(a.y0, b.y0) > 0.5f * std::min(a.y1 - a.y0, b.y1 - b.y0); }
+float heightOf(const Row& r) {
+    std::vector<float> hs;
+    for (const auto& w : r) hs.push_back(w.y1 - w.y0);
+    return median(std::move(hs));
+}
+
+std::vector<Row> rowsOf(std::vector<Word> words) {
+    std::ranges::stable_sort(words, [](const Word& a, const Word& b) { return a.y0 + a.y1 < b.y0 + b.y1; });
+    std::vector<Row> out;
+    for (auto& w : words) {
+        if (out.empty() || !onOneLine(out.back().front(), w)) out.emplace_back();
+        out.back().push_back(std::move(w));
+    }
+    for (auto& r : out) std::ranges::stable_sort(r, {}, &Word::x0);
+    return out;
+}
+
+// The rows of one column (or of one full-width element), as lines from top to bottom.
+void emitBlock(std::vector<Row> rows, std::vector<Line>& out, int& block) {
+    if (rows.empty()) return;
+    // group again within the column: across the page, a line of the other column a few points off could take some of its words
+    std::vector<Word> words;
+    for (auto& r : rows) std::ranges::move(r, std::back_inserter(words));
+    for (auto& r : rowsOf(std::move(words))) {
+        Line l{{}, r.front().x0, r.front().y0, r.front().x1, r.front().y1, heightOf(r), block};
+        for (const auto& w : r) { l.x1 = std::max(l.x1, w.x1); l.y0 = std::min(l.y0, w.y0); l.y1 = std::max(l.y1, w.y1); }
+        l.words = std::move(r);
+        out.push_back(std::move(l));
+    }
+    ++block;
+}
+
+// The index of the first word right of a gap that lets the strip [x, x + gap] through, or -1 when a word stands on the strip.
+int openAt(const Row& r, float x, float gap) {
+    std::size_t i = 0;
+    while (i < r.size() && r[i].x1 <= x) ++i;
+    return i == r.size() || r[i].x0 >= x + gap ? static_cast<int>(i) : -1;
+}
+
+void orderRows(std::vector<Row> rows, std::vector<Line>& out, int& block, int depth) {
+    if (rows.size() < 4 || depth > 3) { emitBlock(std::move(rows), out, block); return; }
+    float left = 1e9f, right = -1e9f;
+    std::vector<float> heights, edges;
+    for (const auto& r : rows) {
+        heights.push_back(heightOf(r));
+        for (const auto& w : r) { left = std::min(left, w.x0); right = std::max(right, w.x1); edges.push_back(w.x1 + 0.01f); }
+    }
+    std::ranges::sort(edges);
+    edges.erase(std::unique(edges.begin(), edges.end(), [](float a, float b) { return b - a < 0.5f; }), edges.end());
+    const float h = median(std::move(heights)), gap = 0.5f * h, width = right - left;
+    float gutter = 0;
+    int bestCross = std::numeric_limits<int>::max();
+    float bestOff = 1e9f;
+    for (const float x : edges) {
+        const float off = std::abs(x - (left + right) / 2);
+        if (off > 0.3f * width) continue;
+        int cross = 0;
+        // each side of a gutter is a text column only when it is wide and its lines mostly fill it (not the labels of a list)
+        struct Side { float a = 1e9f, b = -1e9f; std::vector<float> widths; } sides[2];
+        for (const auto& r : rows) {
+            const int cut = openAt(r, x, gap);
+            if (cut < 0) { ++cross; continue; }
+            for (int s = 0; s < 2; ++s) {
+                const int from = s ? cut : 0, to = s ? static_cast<int>(r.size()) : cut;
+                if (from >= to) continue;
+                Side& side = sides[s];
+                const float a = r[static_cast<std::size_t>(from)].x0, b = r[static_cast<std::size_t>(to - 1)].x1;
+                side.a = std::min(side.a, a); side.b = std::max(side.b, b); side.widths.push_back(b - a);
+            }
+        }
+        if (cross * 3 > static_cast<int>(rows.size()) || cross > bestCross || (cross == bestCross && off >= bestOff)) continue;
+        auto column = [&](const Side& s) { return s.widths.size() >= 4 && s.b - s.a >= 0.25f * width && median(s.widths) >= 0.45f * (s.b - s.a); };
+        if (!column(sides[0]) || !column(sides[1])) continue;
+        gutter = x; bestCross = cross; bestOff = off;
+    }
+    if (bestCross == std::numeric_limits<int>::max()) { emitBlock(std::move(rows), out, block); return; }
+    std::vector<Row> l, r, across;
+    auto band = [&] {
+        orderRows(std::exchange(l, {}), out, block, depth + 1);
+        orderRows(std::exchange(r, {}), out, block, depth + 1);
+    };
+    for (auto& row : rows) {
+        int cut = openAt(row, gutter, gap);
+        if (cut < 0)   // a line that runs into the gutter still has its columns apart next to it
+            for (std::size_t i = 1; i < row.size() && cut < 0; ++i)
+                if (const float from = row[i - 1].x1, to = row[i].x0; to - from >= gap && to - from >= 0.5f * heightOf(row) && from < gutter + h && to > gutter - h) cut = static_cast<int>(i);
+        if (cut < 0) { if (!l.empty() || !r.empty()) band(); across.push_back(std::move(row)); continue; }
+        emitBlock(std::exchange(across, {}), out, block);
+        const auto mid = row.begin() + cut;
+        if (mid != row.begin()) l.emplace_back(std::make_move_iterator(row.begin()), std::make_move_iterator(mid));
+        if (mid != row.end()) r.emplace_back(std::make_move_iterator(mid), std::make_move_iterator(row.end()));
+    }
+    band();
+    emitBlock(std::move(across), out, block);
+}
+
+// Puts the words of each page into reading order and marks where lines and paragraphs begin.
+void layoutWords(std::vector<Word>& words) {
+    std::vector<Word> out;
+    out.reserve(words.size());
+    int lineNo = 0, block = 0;
+    Line prev;
+    float prevLeft = 0, prevRight = 0;
+    bool first = true;
+    for (std::size_t i = 0; i < words.size();) {
+        std::size_t j = i;
+        while (j < words.size() && words[j].page == words[i].page) ++j;
+        std::vector<Line> lines;
+        const std::vector<Word> page(words.begin() + static_cast<std::ptrdiff_t>(i), words.begin() + static_cast<std::ptrdiff_t>(j));
+        orderRows(rowsOf(page), lines, block, 0);
+        std::map<int, std::pair<float, float>> extent;   // block -> left and right edge
+        std::vector<float> pitches;
+        for (std::size_t k = 0; k < lines.size(); ++k) {
+            auto [it, added] = extent.try_emplace(lines[k].block, lines[k].x0, lines[k].x1);
+            if (!added) { it->second.first = std::min(it->second.first, lines[k].x0); it->second.second = std::max(it->second.second, lines[k].x1); }
+            if (k > 0 && lines[k - 1].block == lines[k].block && lines[k].y0 > lines[k - 1].y0) pitches.push_back(lines[k].y0 - lines[k - 1].y0);
+        }
+        const float pitch = median(std::move(pitches));
+        for (auto& l : lines) {
+            const auto [left, right] = extent[l.block];
+            bool para = first;
+            if (!first) {
+                const float h = std::max(1.0f, std::min(l.h, prev.h));
+                const bool shortPrev = prev.x1 < prevRight - 2.0f * h;
+                const std::string& end = prev.words.back().text;
+                const bool sentence = !end.empty() && std::string_view(".?!:").contains(end.back());
+                const float indent = (l.x0 - left) - (prev.x0 - prevLeft);
+                const bool broken = end.size() > 1 && end.ends_with('-');   // a word goes on in this line
+                // from something spanning the page into a column (or back): the widths differ, two columns of one text do not
+                const float wide = right - left, before = prevRight - prevLeft;
+                para = !broken && ((l.block != prev.block && std::abs(wide - before) > 0.15f * std::max(wide, before))
+                       || std::abs(l.h - prev.h) > 0.12f * h                                       // another size: a heading, a caption
+                       || (l.block == prev.block && pitch > 0 && l.y0 - prev.y0 > 1.35f * pitch && l.y0 - prev.y1 > 0.3f * h)   // space above
+                       || (std::abs(indent) > 0.7f * h && (shortPrev || sentence))                 // indented, or back out after a list item
+                       || (shortPrev && sentence));                                                // the last line of a paragraph
+            }
+            first = false;
+            prevLeft = left; prevRight = right;
+            prev = l;
+            for (auto& w : l.words) { w.line = lineNo; w.para = para; para = false; out.push_back(std::move(w)); }
+            ++lineNo;
+        }
+        i = j;
+    }
+    words = std::move(out);
+}
+
+bool lower(char c) { return c >= 'a' && c <= 'z'; }
+
+}  // namespace
+
 void PdfText::parse(std::string_view x) {
     words_.clear();
     int page = -1;
@@ -388,20 +563,14 @@ void PdfText::parse(std::string_view x) {
         else if (tag.starts_with("<word ")) {
             const auto end = x.find("</word>", close);
             if (end == std::string_view::npos) break;
-            words_.push_back({page, attr(tag, "xMin"), attr(tag, "yMin"), attr(tag, "xMax"), attr(tag, "yMax"), unescapeXml(x.substr(close + 1, end - close - 1))});
+            words_.push_back({page, attr(tag, "xMin"), attr(tag, "yMin"), attr(tag, "xMax"), attr(tag, "yMax"), expandLigatures(unescapeXml(x.substr(close + 1, end - close - 1)))});
             i = end + 7;
             continue;
         }
         i = close + 1;
     }
+    layoutWords(words_);
 }
-
-namespace {
-bool sameLine(const PdfText::Word& a, const PdfText::Word& b) {
-    const float overlap = std::min(a.y1, b.y1) - std::max(a.y0, b.y0);
-    return a.page == b.page && overlap > 0.5f * std::min(a.y1 - a.y0, b.y1 - b.y0) && b.x0 >= a.x0;
-}
-}  // namespace
 
 int PdfText::wordAt(int page, float x, float y, bool nearest) const {
     int best = -1;
@@ -425,7 +594,7 @@ std::vector<PdfText::Hit> PdfText::rangeRects(int a, int b) const {
     if (a > b) std::swap(a, b);
     for (int i = a; i <= b; ++i) {
         const Word& w = words_[static_cast<std::size_t>(i)];
-        if (i > a && sameLine(words_[static_cast<std::size_t>(i - 1)], w)) {
+        if (i > a && words_[static_cast<std::size_t>(i - 1)].line == w.line) {
             Hit& h = out.back();
             const float y0 = std::min(h.y, w.y0), y1 = std::max(h.y + h.h, w.y1);
             h.w = w.x1 - h.x;
@@ -444,10 +613,37 @@ std::string PdfText::rangeText(int a, int b) const {
     if (a > b) std::swap(a, b);
     for (int i = a; i <= b; ++i) {
         const Word& w = words_[static_cast<std::size_t>(i)];
-        if (i > a) out += sameLine(words_[static_cast<std::size_t>(i - 1)], w) ? ' ' : '\n';
+        if (i > a) {
+            const Word& p = words_[static_cast<std::size_t>(i - 1)];
+            if (w.para) out += "\n\n";
+            else if (p.line == w.line) out += ' ';
+            else {   // the next line of the same paragraph
+                std::size_t mark = 0;   // length of a hyphen the line ends with
+                for (const std::string_view h : {"-", "\u2010", "\u00AD"}) if (p.text.size() > h.size() && p.text.ends_with(h)) mark = h.size();
+                if (!mark) out += ' ';
+                // "nor-" + "mally" is one word broken by the typesetter; "(D-" + "GPU)" and "max-of-" + "stages" keep their hyphen
+                else if (!w.text.empty() && lower(w.text.front()) && p.text.find('-') >= p.text.size() - mark) out.resize(out.size() - mark);
+            }
+        }
         out += w.text;
     }
     return out;
+}
+
+std::pair<int, int> PdfText::lineRange(int i) const {
+    if (words_.empty()) return {-1, -1};
+    int a = std::clamp(i, 0, wordCount() - 1), b = a;
+    while (a > 0 && words_[static_cast<std::size_t>(a - 1)].line == word(a).line) --a;
+    while (b + 1 < wordCount() && words_[static_cast<std::size_t>(b + 1)].line == word(b).line) ++b;
+    return {a, b};
+}
+
+std::pair<int, int> PdfText::paragraphRange(int i) const {
+    if (words_.empty()) return {-1, -1};
+    int a = std::clamp(i, 0, wordCount() - 1), b = a;
+    while (a > 0 && !word(a).para) --a;
+    while (b + 1 < wordCount() && !word(b + 1).para) ++b;
+    return {a, b};
 }
 
 std::vector<PdfText::Hit> PdfText::search(std::string_view needle, bool matchCase, std::vector<int>* group) const {

@@ -42,8 +42,11 @@ std::string joined(const PdfText& t, int a, int b) {
 }
 
 std::vector<std::string> split(std::string_view s) {
+    std::string plain(s);   // markings saved before ligatures were expanded in the page text
+    for (const auto& [from, to] : {std::pair<std::string_view, std::string_view>{"\uFB00", "ff"}, {"\uFB01", "fi"}, {"\uFB02", "fl"}, {"\uFB03", "ffi"}, {"\uFB04", "ffl"}})
+        for (std::size_t p = plain.find(from); p != std::string::npos; p = plain.find(from, p + to.size())) plain.replace(p, from.size(), to);
     std::vector<std::string> v;
-    std::istringstream in{std::string(s)};
+    std::istringstream in{plain};
     for (std::string w; in >> w;) v.push_back(std::move(w));
     return v;
 }

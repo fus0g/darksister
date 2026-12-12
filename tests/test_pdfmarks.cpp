@@ -20,14 +20,53 @@ std::string page(std::initializer_list<std::string_view> lines) {
 }
 }  // namespace
 
+// Two columns under a heading that spans both, as `pdftotext -bbox` gives them: row by row, straight across the page.
+std::string twoColumns() {
+    std::string x = "<page width=\"600\" height=\"800\">";
+    auto word = [&](float x0, float x1, float y, std::string_view t) { x += std::format("<word xMin=\"{}\" yMin=\"{}\" xMax=\"{}\" yMax=\"{}\">{}</word>", x0, y, x1, y + 9, t); };
+    auto row = [&](float left, float right, float y, const std::string& text) {   // the words of one line, justified to the column
+        std::istringstream in{text};
+        std::vector<std::string> w;
+        for (std::string s; in >> s;) w.push_back(s);
+        const float each = (right - left - 4 * (w.size() - 1)) / w.size();
+        for (std::size_t i = 0; i < w.size(); ++i) word(left + i * (each + 4), left + i * (each + 4) + each, y, w[i]);
+    };
+    row(150, 450, 40, "A Heading Over Both Columns");
+    const std::array<std::string, 6> l{"Laptops contain a discrete (D-", "GPU) and a game nor-", "mally uses e\uFB03cient only one", "of them for each frame", "that it draws on screen", "for the player."};
+    const std::array<std::string, 6> r{"What is the cost of", "moving the work to the", "other processor when a", "game is running and how", "does the image quality change", "with each of them?"};
+    for (int i = 0; i < 6; ++i) {
+        const float y = 70 + 10 * static_cast<float>(i);
+        row(i == 0 ? 60 : 50, i == 5 ? 160 : 300, y, l[static_cast<std::size_t>(i)]);
+        row(312, i == 5 ? 420 : 562, y, r[static_cast<std::size_t>(i)]);
+    }
+    row(60, 300, 130, "A second paragraph starts here");
+    return x + "</page>";
+}
+
+void runPdfLayoutTests() {
+    PdfText t;
+    t.parse(twoColumns());
+    auto find = [&](std::string_view w) { for (int i = 0; i < t.wordCount(); ++i) if (t.word(i).text == w) return i; return -1; };
+    CHECK(find("Heading") == 1);
+    CHECK(find("Laptops") == 5);
+    CHECK(find("second") < find("What"));   // the whole left column, then the right one
+    const auto [a, b] = t.paragraphRange(find("game"));
+    CHECK(t.rangeText(a, b) == "Laptops contain a discrete (D-GPU) and a game normally uses efficient only one of them for each frame that it draws on screen for the player.");
+    const auto [c, d] = t.lineRange(find("discrete"));
+    CHECK(t.rangeText(c, d) == "Laptops contain a discrete (D-");
+    CHECK(t.rangeText(find("player."), find("second")) == "player.\n\nA second");
+    CHECK(t.rangeRects(c, d).size() == 1 && t.rangeRects(c, d).front().w < 260);   // never across the gutter
+}
+
 void runPdfMarksTests() {
+    runPdfLayoutTests();
     PdfText t;
     t.parse(page({"the quick brown fox", "jumps over the dog"}));
     CHECK(t.wordCount() == 8);
     CHECK(t.wordAt(0, 100, 105) == 1);
     CHECK(t.wordAt(0, 500, 105) == -1);
     CHECK(t.wordAt(0, 500, 105, true) == 3);
-    CHECK(t.rangeText(2, 5) == "brown fox\njumps over");
+    CHECK(t.rangeText(2, 5) == "brown fox jumps over");
     CHECK(t.rangeRects(5, 2).size() == 2);
 
     PdfMarks m;

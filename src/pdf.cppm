@@ -119,16 +119,21 @@ public:
     std::vector<Hit> search(std::string_view needle, bool matchCase, std::vector<int>* group = nullptr) const;
     int matchCount(std::string_view needle, bool matchCase) const;
 
-    // ---- selecting. Words are numbered in reading order; a selection is a range of them (both ends included).
-    struct Word { int page = 0; float x0 = 0, y0 = 0, x1 = 0, y1 = 0; std::string text; };
+    // ---- selecting. Words are numbered in reading order (column by column, not straight across the page); a selection is a
+    // range of them (both ends included). `line` numbers the lines of the document, `para` marks the first word of a paragraph.
+    struct Word { int page = 0; float x0 = 0, y0 = 0, x1 = 0, y1 = 0; std::string text; int line = 0; bool para = false; };
     int wordCount() const { return static_cast<int>(words_.size()); }
     const Word& word(int i) const { return words_.at(static_cast<std::size_t>(i)); }
     // The word under a point of a page (points from the top-left); with `nearest`, else the closest one on that page. -1: none.
     int wordAt(int page, float x, float y, bool nearest = false) const;
     // One rectangle per line covered by the range.
     std::vector<Hit> rangeRects(int a, int b) const;
-    // The text of the range: words joined by spaces, lines by newlines.
+    // The text of the range as running text: the lines of a paragraph are joined (words hyphenated at a line end are put back
+    // together), paragraphs are separated by an empty line.
     std::string rangeText(int a, int b) const;
+    // The first and last word of the line / paragraph that word `i` is in.
+    std::pair<int, int> lineRange(int i) const;
+    std::pair<int, int> paragraphRange(int i) const;
     // Parses the output of `pdftotext -bbox` (load() does this; public for tests).
     void parse(std::string_view bbox);
 private:

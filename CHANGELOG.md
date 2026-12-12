@@ -3,6 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.28.0] - 2026-12-12
+
+### Changed
+- `pdf`: words are numbered column by column, not straight across the page. `rangeText` gives running text (paragraphs joined, broken words put back together). `lineRange`, `paragraphRange`. Ligatures are expanded.
+
 ## [0.27.1] - 2026-12-12
 
 ### Fixed
