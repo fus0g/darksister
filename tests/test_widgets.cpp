@@ -205,7 +205,19 @@ void testTabBar() {
 
 }  // namespace
 
+static void testCardGrid() {
+    const auto g = ui::CardGrid::fit({10, 20, 500, 420}, 150, 1.0f, 40, 10);
+    CHECK(g.cols == 3 && g.cardW == 160 && g.cardH == 200 && g.rows == 2);
+    CHECK(g.cell(4, 0).x == 180 && g.cell(4, 0).y == 230);
+    CHECK(g.cell(6, 0).w == 0 && g.cell(0, 1).w == 0 && g.cell(6, 1).y == 230);
+    CHECK(g.maxFirst(10) == 2 && g.maxFirst(4) == 0);
+    CHECK(g.reveal(9, 0) == 2 && g.reveal(0, 2) == 0 && g.reveal(4, 1) == 1);
+    CHECK(g.move(1, 10, Key::Down) == 4 && g.move(1, 10, Key::Up) == 1 && g.move(7, 8, Key::Down) == 7 && g.move(5, 8, Key::Down) == 7);
+    CHECK(g.move(0, 10, Key::Left) == 0 && g.move(3, 10, Key::End) == 9);
+}
+
 void runWidgetTests() {
+    testCardGrid();
     testScrollThumb();
     testTabBar();
     FontAtlas font;

@@ -3,6 +3,11 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.29.0] - 2026-12-13
+
+### Added
+- `widgets`: `ui::CardGrid`, the layout and keyboard movement of a gallery of picture cards.
+
 ## [0.28.0] - 2026-12-12
 
 ### Changed

@@ -62,6 +62,26 @@ struct Painter {
 // stands for (the content height, plus any room scrolled past the end); `scroll` / `maxScroll` place it. At least minH tall.
 Rect scrollThumb(float x, float w, float trackY, float trackH, float extent, float scroll, float maxScroll, float minH);
 
+// ---------------------------------------------------------------- card grid
+
+// Equal cards (a picture and a caption) filling an area row by row: a gallery to choose from. The grid scrolls by whole rows, so
+// no card is ever cut off and nothing needs clipping. The program draws the cards and keeps the selection and the first row.
+struct CardGrid {
+    Rect area;
+    int cols = 1, rows = 1;                  // across, and how many rows fit
+    float cardW = 0, cardH = 0, gap = 0;
+
+    // Cards at least `minW` wide, `aspect` times as high as wide plus `extra` (the caption).
+    static CardGrid fit(const Rect& area, float minW, float aspect, float extra, float gap);
+    // Where card `i` goes when the grid starts at row `first`; an empty rectangle when it is not visible.
+    Rect cell(int i, int first) const;
+    int maxFirst(int count) const;
+    // The first row that shows card `i`, changing `first` as little as possible.
+    int reveal(int i, int first) const;
+    // The card selected after Left, Right, Up, Down, Home, End, PageUp or PageDown; `sel` for any other key.
+    int move(int sel, int count, Key key) const;
+};
+
 // ---------------------------------------------------------------- popup menu
 
 struct MenuItem {

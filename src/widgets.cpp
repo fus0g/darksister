@@ -6,6 +6,47 @@ import darksister.util;
 
 namespace darksister::ui {
 
+CardGrid CardGrid::fit(const Rect& area, float minW, float aspect, float extra, float gap) {
+    CardGrid g;
+    g.area = area;
+    g.gap = gap;
+    g.cols = std::max(1, static_cast<int>((area.w + gap) / std::max(1.0f, minW + gap)));
+    g.cardW = std::floor((area.w - gap * static_cast<float>(g.cols - 1)) / static_cast<float>(g.cols));
+    g.cardH = std::min(area.h, std::round(g.cardW * aspect + extra));
+    g.rows = std::max(1, static_cast<int>((area.h + gap) / std::max(1.0f, g.cardH + gap)));
+    return g;
+}
+
+Rect CardGrid::cell(int i, int first) const {
+    const int row = i / cols - first;
+    if (i < 0 || row < 0 || row >= rows) return {};
+    return {area.x + static_cast<float>(i % cols) * (cardW + gap), area.y + static_cast<float>(row) * (cardH + gap), cardW, cardH};
+}
+
+int CardGrid::maxFirst(int count) const { return std::max(0, (count + cols - 1) / cols - rows); }
+
+int CardGrid::reveal(int i, int first) const {
+    const int row = std::max(0, i) / cols;
+    return std::max(0, row < first ? row : row >= first + rows ? row - rows + 1 : first);
+}
+
+int CardGrid::move(int sel, int count, Key key) const {
+    if (count <= 0) return 0;
+    int to = sel;
+    switch (key) {
+        case Key::Left: to = sel - 1; break;
+        case Key::Right: to = sel + 1; break;
+        case Key::Up: to = sel >= cols ? sel - cols : sel; break;
+        case Key::Down: to = sel / cols < (count - 1) / cols ? sel + cols : sel; break;   // the last row may be short
+        case Key::PageUp: to = std::max(sel % cols, sel - rows * cols); break;
+        case Key::PageDown: to = sel + rows * cols; break;
+        case Key::Home: to = 0; break;
+        case Key::End: to = count - 1; break;
+        default: break;
+    }
+    return std::clamp(to, 0, count - 1);
+}
+
 std::string Painter::fit(std::string_view t, float maxW) {
     if (width(t) <= maxW) return std::string(t);
     if (maxW <= 0) return {};
