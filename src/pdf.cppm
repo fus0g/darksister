@@ -81,6 +81,8 @@ struct PdfView {
     float contentHeight() const { return contentH_; }
     float maxScroll() const { return std::max(0.0f, contentH_ - area.h); }
     float maxScrollX() const { return std::max(0.0f, contentW_ - area.w); }
+    // Where the horizontal scrollbar runs (drawn while maxScrollX() > 0): along the bottom, clear of the vertical one.
+    Rect trackX() const { return {area.x + 4 * scale_, area.bottom() - 9 * scale_, std::max(0.0f, area.w - 18 * scale_), 5 * scale_}; }
     void clamp() { scroll = std::clamp(scroll, 0.0f, maxScroll()); scrollX = std::clamp(scrollX, 0.0f, maxScrollX()); }
     // The pages that are (partly) visible.
     std::vector<PageBox> visible() const;

@@ -286,6 +286,7 @@ void PdfView::draw(ui::Painter& p, PdfPages& doc, PictureCache& cache, const Col
     }
     doc.trim(cache, [&] { std::vector<int> k = keep; for (const int q : keep) { if (q > 0) k.push_back(q - 1); if (q + 1 < doc.count()) k.push_back(q + 1); } return k; }());
     if (maxScroll() > 0) p.scrollbar(ui::scrollThumb(area.right() - 9 * scale_, 5 * scale_, area.y, area.h, contentH_, scroll, maxScroll(), 24 * scale_));
+    if (const Rect t = trackX(); maxScrollX() > 0) p.scrollbar(ui::scrollThumbH(t.y, t.h, t.x, t.w, contentW_, scrollX, maxScrollX(), 24 * scale_));
 }
 
 PdfView::PagePoint PdfView::pointAt(const PdfPages& doc, float px, float py) const {

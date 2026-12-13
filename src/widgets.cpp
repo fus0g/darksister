@@ -98,6 +98,11 @@ Rect scrollThumb(float x, float w, float trackY, float trackH, float extent, flo
     return {x, thumbY, w, thumbH};
 }
 
+Rect scrollThumbH(float y, float h, float trackX, float trackW, float extent, float scroll, float maxScroll, float minW) {
+    const Rect t = scrollThumb(y, h, trackX, trackW, extent, scroll, maxScroll, minW);   // the vertical one with the axes swapped
+    return {t.y, t.x, t.h, t.w};
+}
+
 // ---------------------------------------------------------------- menu
 
 void Menu::place(Painter& p, float x, float y, float W, float H) {

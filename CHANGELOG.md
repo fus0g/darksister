@@ -3,6 +3,12 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.30.0] - 2026-12-13
+
+### Added
+- `widgets`: `ui::scrollThumbH`, the thumb of a horizontal scrollbar.
+- `pdf`: `PdfView` draws a horizontal scrollbar when the page is wider than the view; `trackX()` says where.
+
 ## [0.29.0] - 2026-12-13
 
 ### Added

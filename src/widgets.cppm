@@ -61,6 +61,8 @@ struct Painter {
 // The thumb of a vertical scrollbar at x (width w) on the track [trackY, trackY + trackH). `extent` is the height the thumb
 // stands for (the content height, plus any room scrolled past the end); `scroll` / `maxScroll` place it. At least minH tall.
 Rect scrollThumb(float x, float w, float trackY, float trackH, float extent, float scroll, float maxScroll, float minH);
+// The same for a horizontal scrollbar at y (height h) on the track [trackX, trackX + trackW).
+Rect scrollThumbH(float y, float h, float trackX, float trackW, float extent, float scroll, float maxScroll, float minW);
 
 // ---------------------------------------------------------------- card grid
 
