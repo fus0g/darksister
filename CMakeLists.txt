@@ -19,7 +19,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(CMAKE_CXX_MODULE_STD ON)
 endif()
 
-project(darksister VERSION 0.30.0 DESCRIPTION "Wayland + Vulkan UI framework as C++23 modules" LANGUAGES C CXX)
+project(darksister VERSION 0.31.0 DESCRIPTION "Wayland + Vulkan UI framework as C++23 modules" LANGUAGES C CXX)
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
   message(FATAL_ERROR "darksister is Linux-only (Wayland + Vulkan).")
@@ -146,6 +146,8 @@ target_sources(darksister
     src/pdfmarks.cppm
     src/synctex.cppm
     src/spell.cppm
+    src/json.cppm
+    src/lsp.cppm
     src/search.cppm
     src/git.cppm
     src/toolchain.cppm
@@ -167,6 +169,8 @@ target_sources(darksister
     src/path.cpp
     src/raster.cpp
     src/util.cpp
+    src/json.cpp
+    src/lsp.cpp
     src/vulkan.cpp
     src/compose.cpp
     src/damage.cpp

@@ -26,6 +26,7 @@ void runFileTreeTests();
 void runCodeViewTests();
 void runTexTests();
 void runSpellTests();
+void runLspTests();
 void runGitTests();
 void runUpdateTests();
 void runPdfMarksTests();
@@ -53,6 +54,7 @@ int main() {
     runCodeViewTests();
     runTexTests();
     runSpellTests();
+    runLspTests();
     runGitTests();
     runUpdateTests();
     runPdfMarksTests();
