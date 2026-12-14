@@ -34,6 +34,11 @@ struct WindowCallbacks {
     std::function<void(Button, bool pressed, float x, float y)> onPointerButton;
     // dyPx/dxPx: smooth (touchpad) distance; stepsY/stepsX: wheel notches. Positive = down/right.
     std::function<void(float dxPx, float dyPx, int stepsX, int stepsY)> onScroll;
+    // The fingers were lifted after a touchpad scroll (for momentum). Wayland only.
+    std::function<void()> onScrollStop;
+    // Two-finger pinch on a touchpad, at the pointer. `factor` is the change in size since the last call (1 = none), dx/dy how far the
+    // fingers moved together. Wayland only (the pointer-gestures protocol); not every compositor has it.
+    std::function<void(float factor, float dxPx, float dyPx)> onPinch;
     std::function<void(bool focused)> onFocus;
     std::function<void()> onClose;
     // Part of the window was uncovered and its pixels are gone (X11 without a compositor): draw a new frame and call Renderer::invalidate().

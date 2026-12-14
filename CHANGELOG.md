@@ -3,6 +3,12 @@
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project
 uses [Semantic Versioning](https://semver.org/); while the major version is 0, any release may change the API.
 
+## [0.32.0] - 2026-12-14
+
+### Added
+- Touchpad: `onPinch` (two-finger pinch, through the pointer-gestures protocol) and `onScrollStop` (the fingers left the pad, for momentum
+  scrolling). Wayland only: the X11 backend never calls them.
+
 ## [0.31.0] - 2026-12-13
 
 ### Added

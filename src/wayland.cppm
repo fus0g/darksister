@@ -12,6 +12,7 @@ module;
 #include "xdg-toplevel-icon-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
+#include "pointer-gestures-unstable-v1-client-protocol.h"
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/mman.h>
@@ -179,6 +180,9 @@ private:
     static const wl_seat_listener& seatListener();
 
     static const wl_pointer_listener& pointerListener();
+    static const zwp_pointer_gesture_pinch_v1_listener& pinchListener();
+    void attachPinch();   // once there is both a pointer and the gestures global
+    void dropPinch();
 
     static const wl_keyboard_listener& keyboardListener();
 
@@ -212,6 +216,10 @@ private:
     xdg_wm_base* wm_base_ = nullptr;
     wl_seat* seat_ = nullptr;
     wl_pointer* pointer_ = nullptr;
+    zwp_pointer_gestures_v1* gestures_ = nullptr;
+    zwp_pointer_gesture_pinch_v1* pinch_ = nullptr;
+    double pinchScale_ = 1;            // the last scale of the pinch in progress (the protocol counts from its start)
+    bool scrollFinger_ = false, scrollStopped_ = false;
     wl_keyboard* keyboard_ = nullptr;
     wl_data_device_manager* data_mgr_ = nullptr;
     wl_data_device* data_device_ = nullptr;

@@ -11,6 +11,7 @@ module;
 #include "xdg-toplevel-icon-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "viewporter-client-protocol.h"
+#include "pointer-gestures-unstable-v1-client-protocol.h"
 #include <fcntl.h>
 #include <cerrno>
 #include <poll.h>
@@ -355,6 +356,9 @@ void Window::onGlobal(wl_registry* reg, std::uint32_t name, const char* iface, s
         wl_output_add_listener(out, &outputListener(), this);
     } else if (i == wl_data_device_manager_interface.name) {
         data_mgr_ = static_cast<wl_data_device_manager*>(wl_registry_bind(reg, name, &wl_data_device_manager_interface, std::min(ver, 3u)));
+    } else if (i == zwp_pointer_gestures_v1_interface.name) {
+        gestures_ = static_cast<zwp_pointer_gestures_v1*>(wl_registry_bind(reg, name, &zwp_pointer_gestures_v1_interface, 1));
+        attachPinch();
     } else if (i == wp_viewporter_interface.name) {
         viewporter_ = static_cast<wp_viewporter*>(wl_registry_bind(reg, name, &wp_viewporter_interface, 1));
     } else if (i == wp_fractional_scale_manager_v1_interface.name) {
@@ -508,6 +512,7 @@ const wl_seat_listener& Window::seatListener() {
             // The compositor may withdraw a capability (suspend/resume, device re-plug) and announce it again
             // later: the old wl_pointer / wl_keyboard is dead then and a fresh one must be requested.
             if (!(caps & WL_SEAT_CAPABILITY_POINTER) && w->pointer_) {
+                w->dropPinch();   // made for this pointer
                 if (wl_pointer_get_version(w->pointer_) >= WL_POINTER_RELEASE_SINCE_VERSION) wl_pointer_release(w->pointer_);
                 else wl_pointer_destroy(w->pointer_);
                 w->pointer_ = nullptr;
@@ -522,6 +527,7 @@ const wl_seat_listener& Window::seatListener() {
             if ((caps & WL_SEAT_CAPABILITY_POINTER) && !w->pointer_) {
                 w->pointer_ = wl_seat_get_pointer(seat);
                 wl_pointer_add_listener(w->pointer_, &pointerListener(), w);
+                w->attachPinch();
             }
             if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !w->keyboard_) {
                 w->keyboard_ = wl_seat_get_keyboard(seat);
@@ -571,21 +577,52 @@ const wl_pointer_listener& Window::pointerListener() {
         };
         l.frame = [](void* d, wl_pointer*) {
             auto* w = static_cast<Window*>(d);
-            if (w->axisX_ == 0 && w->axisY_ == 0 && w->stepsX_ == 0 && w->stepsY_ == 0) return;
+            const bool stopped = std::exchange(w->scrollStopped_, false) && w->scrollFinger_;
+            if (w->axisX_ == 0 && w->axisY_ == 0 && w->stepsX_ == 0 && w->stepsY_ == 0) { if (stopped && w->onScrollStop) w->onScrollStop(); return; }
             float ax = w->axisX_, ay = w->axisY_;
             int sx = w->stepsX_, sy = w->stepsY_;
             w->axisX_ = w->axisY_ = 0;
             w->stepsX_ = w->stepsY_ = 0;
             if (w->onScroll) w->onScroll(ax, ay, sx, sy);
+            if (stopped && w->onScrollStop) w->onScrollStop();
         };
-        l.axis_source = [](void*, wl_pointer*, std::uint32_t) {};
-        l.axis_stop = [](void*, wl_pointer*, std::uint32_t, std::uint32_t) {};
+        l.axis_source = [](void* d, wl_pointer*, std::uint32_t source) { static_cast<Window*>(d)->scrollFinger_ = source == WL_POINTER_AXIS_SOURCE_FINGER; };
+        l.axis_stop = [](void* d, wl_pointer*, std::uint32_t, std::uint32_t) { static_cast<Window*>(d)->scrollStopped_ = true; };
         l.axis_discrete = [](void* d, wl_pointer*, std::uint32_t axis, std::int32_t steps) {
             auto* w = static_cast<Window*>(d);
             (axis == WL_POINTER_AXIS_VERTICAL_SCROLL ? w->stepsY_ : w->stepsX_) += steps;
         };
         l.axis_value120 = [](void*, wl_pointer*, std::uint32_t, std::int32_t) {};
         l.axis_relative_direction = [](void*, wl_pointer*, std::uint32_t, std::uint32_t) {};
+        return l;
+    }();
+    return l;
+}
+
+void Window::attachPinch() {
+    if (!gestures_ || !pointer_ || pinch_) return;
+    pinch_ = zwp_pointer_gestures_v1_get_pinch_gesture(gestures_, pointer_);
+    zwp_pointer_gesture_pinch_v1_add_listener(pinch_, &pinchListener(), this);
+}
+
+void Window::dropPinch() {
+    if (pinch_) zwp_pointer_gesture_pinch_v1_destroy(pinch_);
+    pinch_ = nullptr;
+}
+
+const zwp_pointer_gesture_pinch_v1_listener& Window::pinchListener() {
+    static const zwp_pointer_gesture_pinch_v1_listener l = [] {
+        zwp_pointer_gesture_pinch_v1_listener l{};
+        l.begin = [](void* d, zwp_pointer_gesture_pinch_v1*, std::uint32_t, std::uint32_t, wl_surface*, std::uint32_t) { static_cast<Window*>(d)->pinchScale_ = 1; };
+        l.update = [](void* d, zwp_pointer_gesture_pinch_v1*, std::uint32_t, wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t scale, wl_fixed_t) {
+            auto* w = static_cast<Window*>(d);
+            const double now = wl_fixed_to_double(scale);
+            if (now <= 0) return;
+            const double factor = now / w->pinchScale_;
+            w->pinchScale_ = now;
+            if (w->onPinch) w->onPinch(static_cast<float>(factor), static_cast<float>(wl_fixed_to_double(dx)), static_cast<float>(wl_fixed_to_double(dy)));
+        };
+        l.end = [](void*, zwp_pointer_gesture_pinch_v1*, std::uint32_t, std::uint32_t, std::int32_t) {};
         return l;
     }();
     return l;
@@ -841,6 +878,7 @@ const wl_data_source_listener& Window::dataSourceListener() {
 
 void Window::destroy() {
     x11_.reset();
+    dropPinch();
     destroyShmBuffers();
     if (repeatFd_ >= 0) ::close(repeatFd_);
     if (source_) wl_data_source_destroy(source_);
